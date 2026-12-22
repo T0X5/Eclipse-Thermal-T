@@ -265,16 +265,19 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
         if (query.isEmpty()) return
         val v = editor ?: return
         v.stopMotion()
-        val content = v.editableText
+        val content = v.documentText()
         val start = minOf(v.selectionStart, v.selectionEnd).coerceAtLeast(0)
         val end = maxOf(v.selectionStart, v.selectionEnd).coerceAtLeast(0)
         val pos =
-            if (forward)
-                content.indexOf(query, end, true).takeIf { it >= 0 }
-                    ?: content.indexOf(query, 0, true)
-            else
-                content.lastIndexOf(query, start - 1, true).takeIf { it >= 0 }
-                    ?: content.lastIndexOf(query, content.length, true)
+            if (forward) {
+                val next = content.indexOf(query, end, true)
+                if (next < 0 && end > 0) content.indexOf(query, 0, true) else next
+            } else {
+                val previous = content.lastIndexOf(query, start - 1, true)
+                if (previous < 0 && start <= content.length - query.length)
+                    content.lastIndexOf(query, content.length, true)
+                else previous
+            }
         if (pos < 0) warning = "没有匹配内容"
         else {
             v.setSelection(pos, pos + query.length)

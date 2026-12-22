@@ -106,6 +106,81 @@ fn restore_official(root: &Path, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+// replace 只替换目录项，不改原 inode。先在同一文件系统留硬链接，
+// 回滚时无需分配文件数据，也不依赖失败的 chown / restorecon。
+fn install_mode(config: &Path, payloads: &[(String, Vec<u8>)], mode: &str) -> Result<(), String> {
+    use std::os::unix::fs::DirBuilderExt;
+    let existing = storage::managed(config)?;
+    let backup = config.join(format!(".eclipse-rollback-{}", std::process::id()));
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&backup)
+        .map_err(|e| format!("无法创建备份，未写入配置：{e}"))?;
+    let mut saved = Vec::new();
+    let mut changed = Vec::new();
+    let result = (|| -> Result<(), String> {
+        for path in &existing {
+            let dest = backup.join(path.file_name().ok_or("文件名无效")?);
+            fs::hard_link(path, &dest).map_err(|e| format!("备份 {} 失败：{e}", path.display()))?;
+            saved.push((path, dest));
+        }
+        for (name, data) in payloads {
+            let path = config.join(name);
+            storage::replace(&path, data, 0o771)?;
+            changed.push(path);
+        }
+        let marker = config.join("files.ini");
+        for old in &existing {
+            if old != &marker && !changed.contains(old) {
+                fs::remove_file(old).map_err(|e| format!("清理 {} 失败：{e}", old.display()))?;
+                changed.push(old.clone());
+            }
+        }
+        storage::replace(&marker, format!("{mode}\n").as_bytes(), 0o771)?;
+        changed.push(marker);
+        let paths = storage::managed(config)?;
+        storage::command("chown", &["root:system"], &paths)?;
+        storage::command("restorecon", &["-F"], &paths)
+    })();
+
+    let mut errors = Vec::new();
+    if result.is_err() {
+        for path in &changed {
+            if !existing.contains(path) {
+                if let Err(e) = fs::remove_file(path) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        errors.push(format!("移除 {}：{e}", path.display()));
+                    }
+                }
+            }
+        }
+    }
+    // 即使某项恢复失败也继续恢复其余项；失败的备份留给人工恢复。
+    for (path, copy) in saved {
+        let action = if result.is_err() && changed.contains(path) {
+            fs::rename(&copy, path)
+        } else {
+            fs::remove_file(&copy)
+        };
+        if let Err(e) = action {
+            errors.push(format!("{}：{e}", copy.display()));
+        }
+    }
+    if let Err(e) = fs::remove_dir(&backup) {
+        errors.push(format!("{}：{e}", backup.display()));
+    }
+    match result {
+        Ok(()) if errors.is_empty() => Ok(()),
+        Ok(()) => Err(format!("配置已写入，备份清理失败：{}", errors.join("；"))),
+        Err(e) if errors.is_empty() && changed.is_empty() => Err(format!("未改动原配置：{e}")),
+        Err(e) if errors.is_empty() => Err(format!("模式写入失败，已回滚至原配置：{e}")),
+        Err(e) => Err(format!(
+            "模式写入失败：{e}；回滚或清理失败：{}",
+            errors.join("；")
+        )),
+    }
+}
+
 pub fn apply(data_root: &Path, device: &str, mode: &str) -> Result<(), String> {
     if mode != "official" && (device.is_empty() || device.starts_with('.') || device.contains('/'))
     {
@@ -154,30 +229,7 @@ pub fn apply(data_root: &Path, device: &str, mode: &str) -> Result<(), String> {
             payloads.push((name.clone(), data));
         }
 
-        let existing = storage::managed(config)?;
-        storage::with_unlocked(data_root, || {
-            for (name, data) in &payloads {
-                storage::replace(&config.join(name), data, 0o771)?;
-            }
-            for old in existing {
-                let name = old
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .ok_or("文件名无效")?;
-                if name != "files.ini" && !names.iter().any(|n| n == name) {
-                    fs::remove_file(&old).map_err(|e| format!("清理 {name} 失败: {e}"))?;
-                }
-            }
-            storage::replace(
-                &config.join("files.ini"),
-                format!("{mode}\n").as_bytes(),
-                0o771,
-            )?;
-            let paths = storage::managed(config)?;
-            storage::command("chown", &["root:system"], &paths)?;
-            storage::command("restorecon", &["-F"], &paths)?;
-            Ok(())
-        })?;
+        storage::with_unlocked(data_root, || install_mode(config, &payloads, mode))?;
     }
     if !restart_thermald() {
         return Err("配置已写入，未确认温控服务完成重启，请刷新检查".into());

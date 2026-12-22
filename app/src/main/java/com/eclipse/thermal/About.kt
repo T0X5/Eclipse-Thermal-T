@@ -29,7 +29,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
 import com.eclipse.thermal.effect.BgEffectBackground
-import kotlinx.coroutines.flow.onEach
 import top.yukonga.miuix.kmp.basic.BasicComponent as MiRow
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -121,20 +120,20 @@ internal fun AboutPage(back: () -> Unit) {
     val lazyListState = rememberLazyListState()
     var logoHeightPx by remember { mutableIntStateOf(0) }
 
-    val scrollProgress by remember {
-        derivedStateOf {
-            if (logoHeightPx <= 0) {
-                0f
-            } else {
-                val index = lazyListState.firstVisibleItemIndex
-                val offset = lazyListState.firstVisibleItemScrollOffset
-                if (index > 0) 1f else (offset.toFloat() / logoHeightPx).coerceIn(0f, 1f)
+    val scrollProgress =
+        remember(lazyListState) {
+            derivedStateOf {
+                if (logoHeightPx <= 0) {
+                    0f
+                } else {
+                    val index = lazyListState.firstVisibleItemIndex
+                    val offset = lazyListState.firstVisibleItemScrollOffset
+                    if (index > 0) 1f else (offset.toFloat() / logoHeightPx).coerceIn(0f, 1f)
+                }
             }
         }
-    }
 
-    val enableBlur = glassAvailable
-    val barBlurBackdrop = if (enableBlur) rememberLayerBackdrop() else null
+    val barBlurBackdrop = if (glassAvailable) rememberLayerBackdrop() else null
 
     top.yukonga.miuix.kmp.basic.Scaffold(
         topBar = {
@@ -145,8 +144,8 @@ internal fun AboutPage(back: () -> Unit) {
                 title = "关于",
                 defaultWindowInsetsPadding = true,
                 scrollBehavior = topAppBarScrollBehavior,
-                titleAlpha = { ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f) },
-                backgroundAlpha = { if (scrollProgress == 1f) 1f else 0f },
+                titleAlpha = { ((scrollProgress.value - 0.35f) / 0.65f).coerceIn(0f, 1f) },
+                backgroundAlpha = { if (scrollProgress.value == 1f) 1f else 0f },
                 navigationIcon = {
                     GlassIconButton(onClick = back) {
                         val layoutDirection = LocalLayoutDirection.current
@@ -189,7 +188,7 @@ private fun AboutContent(
     innerPadding: PaddingValues,
     topAppBarScrollBehavior: ScrollBehavior,
     lazyListState: LazyListState,
-    scrollProgress: Float,
+    scrollProgress: State<Float>,
     onLogoHeightChanged: (Int) -> Unit,
 ) {
     val context = LocalContext.current
@@ -200,16 +199,14 @@ private fun AboutContent(
     val backdrop = if (glassAvailable) rememberLayerBackdrop() else null
 
     val isInDark = isSystemInDarkTheme()
-    val rabbitTint =
+    val logoTint =
         if (Build.VERSION.SDK_INT >= 31) {
             androidx.compose.ui.res.colorResource(
                 if (isInDark) android.R.color.system_accent1_200
                 else android.R.color.system_accent1_700
             )
         } else MaterialTheme.colorScheme.primary
-    val enableBlur = glassAvailable
-    val effectBackground =
-        remember(enableBlur) { enableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU }
+    val effectBackground = backdrop != null
 
     val logoBlend =
         remember(isInDark) {
@@ -230,7 +227,7 @@ private fun AboutContent(
 
     val dynamicInk =
         Modifier.then(
-            if (enableBlur && backdrop != null) {
+            if (backdrop != null) {
                 Modifier.textureBlur(
                     backdrop = backdrop,
                     shape = RoundedCornerShape(0.dp),
@@ -242,52 +239,16 @@ private fun AboutContent(
             } else Modifier
         )
 
-    // Logo parallax/fade tracking
+    val logoTop = if (compact) 8.dp else 92.dp
+    val logoGap = if (compact) 18.dp else 126.dp
+    val gapPx = with(density) { logoGap.toPx() }
     var logoHeightDp by remember { mutableStateOf(300.dp) }
-    var logoAreaY by remember { mutableFloatStateOf(0f) }
-    var iconY by remember { mutableFloatStateOf(0f) }
-    var projectNameY by remember { mutableFloatStateOf(0f) }
-    var versionCodeY by remember { mutableFloatStateOf(0f) }
+    var nameHeight by remember { mutableIntStateOf(0) }
+    var versionHeight by remember { mutableIntStateOf(0) }
 
-    var iconProgress by remember { mutableFloatStateOf(0f) }
-    var projectNameProgress by remember { mutableFloatStateOf(0f) }
-    var versionCodeProgress by remember { mutableFloatStateOf(0f) }
-    var initialLogoAreaY by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(lazyListState) {
-        snapshotFlow { lazyListState.firstVisibleItemScrollOffset }
-            .onEach { offset ->
-                if (lazyListState.firstVisibleItemIndex > 0) {
-                    if (iconProgress != 1f) iconProgress = 1f
-                    if (projectNameProgress != 1f) projectNameProgress = 1f
-                    if (versionCodeProgress != 1f) versionCodeProgress = 1f
-                    return@onEach
-                }
-
-                if (initialLogoAreaY == 0f && logoAreaY > 0f) {
-                    initialLogoAreaY = logoAreaY
-                }
-                val refLogoAreaY = if (initialLogoAreaY > 0f) initialLogoAreaY else logoAreaY
-
-                val stage1TotalLength = refLogoAreaY - versionCodeY
-                val stage2TotalLength = versionCodeY - projectNameY
-                val stage3TotalLength = projectNameY - iconY
-
-                val versionCodeDelay = stage1TotalLength * 0.5f
-                versionCodeProgress =
-                    ((offset.toFloat() - versionCodeDelay) /
-                            (stage1TotalLength - versionCodeDelay).coerceAtLeast(1f))
-                        .coerceIn(0f, 1f)
-                projectNameProgress =
-                    ((offset.toFloat() - stage1TotalLength) / stage2TotalLength.coerceAtLeast(1f))
-                        .coerceIn(0f, 1f)
-                iconProgress =
-                    ((offset.toFloat() - stage1TotalLength - stage2TotalLength) /
-                            stage3TotalLength.coerceAtLeast(1f))
-                        .coerceIn(0f, 1f)
-            }
-            .collect {}
-    }
+    val versionEnd = gapPx
+    val nameEnd = versionEnd + versionHeight + with(density) { 5.dp.toPx() }
+    val iconEnd = nameEnd + nameHeight + with(density) { 12.dp.toPx() }
 
     val scrollPadding =
         PaddingValues(
@@ -295,29 +256,22 @@ private fun AboutContent(
             start = innerPadding.calculateStartPadding(layoutDirection),
             end = innerPadding.calculateEndPadding(layoutDirection),
         )
-    val logoPadding =
-        PaddingValues(
-            top = innerPadding.calculateTopPadding() + if (compact) 0.dp else 40.dp,
-            start = innerPadding.calculateStartPadding(layoutDirection),
-            end = innerPadding.calculateEndPadding(layoutDirection),
-        )
 
     BgEffectBackground(
-        dynamicBackground = effectBackground && scrollProgress < 1f,
+        dynamicBackground = effectBackground,
         modifier = Modifier.fillMaxSize(),
         bgModifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier,
         isFullSize = true,
         effectBackground = effectBackground,
-        alpha = { 1f - scrollProgress },
+        alpha = { 1f - scrollProgress.value },
     ) {
-        // Logo area
         Column(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(
-                        top = logoPadding.calculateTopPadding() + (if (compact) 8.dp else 52.dp),
-                        start = logoPadding.calculateStartPadding(layoutDirection),
-                        end = logoPadding.calculateEndPadding(layoutDirection),
+                        top = scrollPadding.calculateTopPadding() + logoTop,
+                        start = scrollPadding.calculateStartPadding(layoutDirection),
+                        end = scrollPadding.calculateEndPadding(layoutDirection),
                     )
                     .onSizeChanged { size -> with(density) { logoHeightDp = size.height.toDp() } },
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -326,40 +280,21 @@ private fun AboutContent(
                 contentAlignment = Alignment.Center,
                 modifier =
                     Modifier.size(if (compact) 76.dp else 104.dp)
-                        .graphicsLayer {
-                            alpha = 1 - iconProgress
-                            scaleX = 1 - (iconProgress * 0.05f)
-                            scaleY = 1 - (iconProgress * 0.05f)
-                        }
-                        .then(dynamicInk)
-                        .onGloballyPositioned { coordinates ->
-                            if (iconY != 0f) return@onGloballyPositioned
-                            val y = coordinates.positionInWindow().y
-                            val size = coordinates.size
-                            iconY = y + size.height
-                        },
+                        .logoFade(lazyListState, nameEnd, iconEnd)
+                        .then(dynamicInk),
             ) {
                 Icon(
                     modifier = Modifier.requiredSize(if (compact) 142.dp else 196.dp),
                     painter = painterResource(id = R.drawable.eclipse_mono),
-                    tint = rabbitTint,
+                    tint = logoTint,
                     contentDescription = null,
                 )
             }
             MiText(
                 modifier =
                     Modifier.padding(top = 12.dp, bottom = 5.dp)
-                        .onGloballyPositioned { coordinates ->
-                            if (projectNameY != 0f) return@onGloballyPositioned
-                            val y = coordinates.positionInWindow().y
-                            val size = coordinates.size
-                            projectNameY = y + size.height
-                        }
-                        .graphicsLayer {
-                            alpha = 1 - projectNameProgress
-                            scaleX = 1 - (projectNameProgress * 0.05f)
-                            scaleY = 1 - (projectNameProgress * 0.05f)
-                        }
+                        .onSizeChanged { nameHeight = it.height }
+                        .logoFade(lazyListState, versionEnd, nameEnd)
                         .then(dynamicInk),
                 text = "定制温控",
                 color = colorScheme.onBackground,
@@ -369,17 +304,8 @@ private fun AboutContent(
             MiText(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .graphicsLayer {
-                            alpha = 1 - versionCodeProgress
-                            scaleX = 1 - (versionCodeProgress * 0.05f)
-                            scaleY = 1 - (versionCodeProgress * 0.05f)
-                        }
-                        .onGloballyPositioned { coordinates ->
-                            if (versionCodeY != 0f) return@onGloballyPositioned
-                            val y = coordinates.positionInWindow().y
-                            val size = coordinates.size
-                            versionCodeY = y + size.height
-                        },
+                        .onSizeChanged { versionHeight = it.height }
+                        .logoFade(lazyListState, versionEnd / 2f, versionEnd),
                 color = colorScheme.onSurfaceVariantSummary,
                 text = BuildConfig.VERSION_NAME,
                 fontSize = 14.sp,
@@ -387,7 +313,6 @@ private fun AboutContent(
             )
         }
 
-        // Scrollable content
         LazyColumn(
             state = lazyListState,
             modifier =
@@ -397,32 +322,14 @@ private fun AboutContent(
                         onOffsetChanged = { topAppBarScrollBehavior.state.overscrollOffset = it }
                     )
                     .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
-            contentPadding =
-                PaddingValues(
-                    top = scrollPadding.calculateTopPadding(),
-                    start = scrollPadding.calculateStartPadding(layoutDirection),
-                    end = scrollPadding.calculateEndPadding(layoutDirection),
-                ),
+            contentPadding = scrollPadding,
             overscrollEffect = null,
         ) {
             item(key = "logoSpacer") {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .height(
-                            logoHeightDp +
-                                (if (compact) 8.dp else 52.dp) +
-                                logoPadding.calculateTopPadding() -
-                                scrollPadding.calculateTopPadding() +
-                                (if (compact) 18.dp else 126.dp)
-                        )
-                        .onSizeChanged { size -> onLogoHeightChanged(size.height) }
-                        .onGloballyPositioned { coordinates ->
-                            val y = coordinates.positionInWindow().y
-                            val size = coordinates.size
-                            logoAreaY = y + size.height
-                        },
-                    contentAlignment = Alignment.TopCenter,
-                    content = {},
+                Spacer(
+                    Modifier.fillMaxWidth().height(logoHeightDp + logoTop + logoGap).onSizeChanged {
+                        onLogoHeightChanged(it.height)
+                    }
                 )
             }
 
@@ -457,4 +364,15 @@ private fun AboutContent(
             }
         }
     }
+}
+
+private fun Modifier.logoFade(list: LazyListState, start: Float, end: Float) = graphicsLayer {
+    val progress =
+        if (list.firstVisibleItemIndex > 0) 1f
+        else
+            ((list.firstVisibleItemScrollOffset - start) / (end - start).coerceAtLeast(1f))
+                .coerceIn(0f, 1f)
+    alpha = 1f - progress
+    scaleX = 1f - progress * 0.05f
+    scaleY = scaleX
 }

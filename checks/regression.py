@@ -20,12 +20,23 @@ with tempfile.TemporaryDirectory() as td:
         f=root/cmd
         f.write_text('#!/bin/sh\n'+body+'\n')
         f.chmod(0o755)
+    lsattr=root/'lsattr'
+    lsattr.write_text("""#!/bin/sh
+echo call >> lsattr-count
+for f in "$@"; do
+    flags=--------------------
+    if [ "${f##*/}" = "$LOCKED_FILE" ]; then flags=----i---------------; fi
+    echo "$flags $f"
+done
+""")
+    lsattr.chmod(0o755)
+    env['LOCKED_FILE']=''
     (root/'pid').write_text('1')
     def ui(action,fail=False,**kwargs):
         p=subprocess.run([binary,'ui'],cwd=root,env=env,input=json.dumps(dict(action=action,**kwargs)).encode(),capture_output=True,timeout=12)
         res=json.loads(p.stdout)
         assert (p.returncode==1 and 'error' in res) if fail else p.returncode==0, res
-        return res.get('data')
+        return res['error'] if fail else res.get('data')
     def files(p):return {f.name:f.read_bytes() for f in p.glob('thermal*.conf')}
     other=sysdir/'untouched/foreign.conf';other.parent.mkdir();other.write_text('keep')
     total=empty=0
@@ -75,6 +86,38 @@ with tempfile.TemporaryDirectory() as td:
     ui('apply',fail=True,selected='invalid')
     assert original==files(sysdir)
     lockfile=mod/'thermal_lock'
+    stage=mod/'.new.test'
+    shutil.copytree(fixture,stage)
+    missing=mod/'dali/extreme/thermal-normal.conf'
+    missing.unlink()
+    keep=mod/'dali/cool/thermal-normal.conf'
+    previous=keep.read_bytes()
+    keep.write_bytes(b'custom')
+    assert not ui('status')['ready']
+    for _ in range(2):
+        assert ui('fillTemplates',stage=stage.name)
+        assert keep.read_bytes()==b'custom' and missing.read_bytes()==(fixture/'extreme/thermal-normal.conf').read_bytes()
+    assert ui('status')['ready']
+    keep.unlink();keep.symlink_to(missing)
+    ui('fillTemplates',stage=stage.name,fail=True)
+    keep.unlink();keep.write_bytes(previous)
+    shutil.rmtree(stage)
+    lockfile.unlink(missing_ok=True)
+    for file in ('thermal-normal.conf','files.ini',''):
+        env['LOCKED_FILE']=file
+        count=root/'lsattr-count';count.write_text('')
+        assert ui('status')['locked']==bool(file) and count.read_text().splitlines()==['call']
+        ui('apply',selected='pro')
+        assert (root/'attrs').read_text().splitlines()[-1]==('+i' if file else '-i')
+    mock=lsattr.read_text()
+    for invalid in ['exit 1','echo "-------------------- $1"','echo "-------------------- $1"; echo "-------------------- $1"','echo invalid']:
+        lsattr.write_text('#!/bin/sh\n'+invalid+'\n')
+        before_attrs=(root/'attrs').read_bytes()
+        ui('apply',selected='cool',fail=True)
+        assert (root/'attrs').read_bytes()==before_attrs and original==files(sysdir)
+    lockfile.write_text('0');assert not ui('status')['locked']
+    lsattr.write_text(mock)
+    print('OK: missing templates, preserved edits, lock detection, incomplete lsattr')
     lockfile.write_text('bad')
     ui('status',fail=True)
     ui('apply',fail=True,selected='cool')
@@ -93,6 +136,29 @@ with tempfile.TemporaryDirectory() as td:
     assert files(sysdir)==original and (root/'attrs').read_text().splitlines()[-2:]==['-i','+i']
     attr.write_text(normal)
     print('OK: malformed lock setting, unlock failure, lock restoration')
+    # Exercise replacements, additions and removals irrespective of fixture overlap.
+    old_only=sysdir/'thermal-regression-old.conf'
+    new_only=mod/'dali/cool/thermal-regression-new.conf'
+    old_only.write_bytes(b'old');old_only.chmod(0o640)
+    new_only.write_bytes(b'new')
+    def snapshot():
+        return {p.name:(p.read_bytes(),p.stat().st_ino,p.stat().st_mode,p.stat().st_nlink)
+                for p in sysdir.iterdir()}
+    before=snapshot()
+    pid=(root/'pid').read_text()
+    for cmd in ('chown','restorecon'):
+        stub=root/cmd
+        saved=stub.read_text()
+        stub.write_text('#!/bin/sh\nif [ -f fail-once ]; then rm fail-once; exit 1; fi\n')
+        (root/'fail-once').touch()
+        error=ui('apply',fail=True,selected='cool')
+        stub.write_text(saved)
+        assert cmd in error and '已回滚' in error and not (root/'fail-once').exists(),error
+        assert snapshot()==before and (root/'pid').read_text()==pid
+        assert (root/'attrs').read_text().splitlines()[-2:]==['-i','+i']
+        assert ui('status')['mode']=='pro' and ui('status')['locked']
+    old_only.unlink();new_only.unlink()
+    print('OK: chown/restorecon failure rolls back originals, mode marker and lock')
     freq=dict(mode='pro',file=args['file'],scene='daily',where='both',conf={'cpu0':[dict(trig='40000',clr='37000',target='1200000')]})
     r=ui('frequency',**freq)
     assert r['sys']==r['mod']==1 and r['hit']==2,r

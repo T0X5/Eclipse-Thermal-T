@@ -139,30 +139,32 @@ private fun LinkRow(title: String, code: Boolean, click: () -> Unit) {
                             fontWeight = FontWeight.Bold,
                         )
                     else
-                        Canvas(Modifier.size(24.dp)) {
-                            val u = size.width / 24f
-                            val ink = c.onTertiaryContainer
-                            drawRoundRect(
-                                ink,
-                                Offset(2 * u, 3 * u),
-                                androidx.compose.ui.geometry.Size(20 * u, 15 * u),
-                                androidx.compose.ui.geometry.CornerRadius(6 * u),
-                            )
-                            drawPath(
-                                Path().apply {
-                                    moveTo(6 * u, 15 * u)
-                                    lineTo(6 * u, 21 * u)
-                                    lineTo(13 * u, 16 * u)
-                                    close()
-                                },
-                                ink,
-                            )
-                            for (i in 0..2) drawCircle(
-                                c.tertiaryContainer,
-                                1.15f * u,
-                                Offset((7 + 5 * i) * u, 10.5f * u),
-                            )
-                        }
+                        Spacer(
+                            Modifier.size(24.dp).drawWithCache {
+                                val u = size.width / 24f
+                                val tail =
+                                    Path().apply {
+                                        moveTo(6 * u, 15 * u)
+                                        lineTo(6 * u, 21 * u)
+                                        lineTo(13 * u, 16 * u)
+                                        close()
+                                    }
+                                onDrawBehind {
+                                    drawRoundRect(
+                                        c.onTertiaryContainer,
+                                        Offset(2 * u, 3 * u),
+                                        androidx.compose.ui.geometry.Size(20 * u, 15 * u),
+                                        androidx.compose.ui.geometry.CornerRadius(6 * u),
+                                    )
+                                    drawPath(tail, c.onTertiaryContainer)
+                                    for (i in 0..2) drawCircle(
+                                        c.tertiaryContainer,
+                                        1.15f * u,
+                                        Offset((7 + 5 * i) * u, 10.5f * u),
+                                    )
+                                }
+                            }
+                        )
                 }
             }
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)

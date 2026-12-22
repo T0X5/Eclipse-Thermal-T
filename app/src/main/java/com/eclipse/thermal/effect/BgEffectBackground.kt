@@ -5,22 +5,27 @@ package com.eclipse.thermal.effect
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalConfiguration
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import kotlin.math.floor
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun BgEffectBackground(
@@ -36,23 +41,31 @@ fun BgEffectBackground(
         Box(modifier = modifier, content = content)
         return
     }
-    Box(
-        modifier = modifier,
-    ) {
+    Box(modifier = modifier) {
         val surface = MiuixTheme.colorScheme.surface
-        val deviceType = if (LocalConfiguration.current.smallestScreenWidthDp >= 600) DeviceType.PAD else DeviceType.PHONE
+        val deviceType =
+            if (LocalConfiguration.current.smallestScreenWidthDp >= 600) DeviceType.PAD
+            else DeviceType.PHONE
         val isDarkTheme = isSystemInDarkTheme()
         val painter = remember { BgEffectPainter() }
 
-        val preset = remember(deviceType, isDarkTheme) {
-            BgEffectConfig.get(deviceType, isDarkTheme)
-        }
+        val preset =
+            remember(deviceType, isDarkTheme) { BgEffectConfig.get(deviceType, isDarkTheme) }
 
         val colorStage = remember { Animatable(0f) }
 
-        LaunchedEffect(dynamicBackground, preset) {
-            if (!dynamicBackground) return@LaunchedEffect
-            val animatesColors = preset.colors1 !== preset.colors2 || preset.colors2 !== preset.colors3
+        val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        val visible by remember(alpha) { derivedStateOf { alpha() > 0f } }
+        val playing =
+            dynamicBackground &&
+                effectBackground &&
+                lifecycleState.isAtLeast(Lifecycle.State.STARTED) &&
+                visible
+
+        LaunchedEffect(playing, preset) {
+            if (!playing) return@LaunchedEffect
+            val animatesColors =
+                preset.colors1 !== preset.colors2 || preset.colors2 !== preset.colors3
             if (!animatesColors) return@LaunchedEffect
 
             var targetStage = floor(colorStage.value) + 1f
@@ -67,21 +80,21 @@ fun BgEffectBackground(
         }
 
         Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(bgModifier)
-                .bgEffectDraw(
-                    painter = painter,
-                    preset = preset,
-                    deviceType = deviceType,
-                    isDarkTheme = isDarkTheme,
-                    surface = surface,
-                    effectBackground = effectBackground,
-                    isFullSize = isFullSize,
-                    playing = dynamicBackground,
-                    colorStage = { colorStage.value },
-                    alpha = alpha,
-                ),
+            modifier =
+                Modifier.fillMaxSize()
+                    .then(bgModifier)
+                    .bgEffectDraw(
+                        painter = painter,
+                        preset = preset,
+                        deviceType = deviceType,
+                        isDarkTheme = isDarkTheme,
+                        surface = surface,
+                        effectBackground = effectBackground,
+                        isFullSize = isFullSize,
+                        playing = playing,
+                        colorStage = { colorStage.value },
+                        alpha = alpha,
+                    )
         )
         content()
     }

@@ -47,13 +47,68 @@ impl Context {
             _ => Err("来源无效".into()),
         }
     }
+    fn templates_ready(&self) -> bool {
+        let base = self.root.join(&self.device);
+        !self.device.is_empty()
+            && !self.device.starts_with('.')
+            && !self.device.contains('/')
+            && !base.is_symlink()
+            && MODES.iter().all(|mode| {
+                let dir = base.join(mode);
+                !dir.is_symlink()
+                    && dir
+                        .join("thermal-normal.conf")
+                        .symlink_metadata()
+                        .is_ok_and(|m| m.is_file())
+            })
+    }
+    // 自动修复只发布临时目录中缺失的文件，绝不替换现有文件（包括并发编辑）。
+    fn fill_templates(&self, stage: &str) -> Res<Value> {
+        if !stage.starts_with(".new.")
+            || stage.contains('/')
+            || self.device.is_empty()
+            || self.device.starts_with('.')
+            || self.device.contains('/')
+        {
+            return Err("模板目录无效".into());
+        }
+        let src = self.root.join(stage);
+        let dst = self.root.join(&self.device);
+        if src.is_symlink() || dst.is_symlink() {
+            return Err("模板目录不能是链接".into());
+        }
+        let mut additions = Vec::new();
+        for mode in MODES {
+            let from = src.join(mode);
+            let to = dst.join(mode);
+            if to.is_symlink() || !from.join("thermal-normal.conf").is_file() {
+                return Err(format!("模板目录无效：{mode}"));
+            }
+            fs::create_dir_all(&to).map_err(err)?;
+            for path in storage::managed(&from)? {
+                let target = to.join(path.file_name().ok_or("模板名称无效")?);
+                additions.push((path, target));
+            }
+        }
+        // 最后补齐模式入口文件，意外中断时下次仍能触发补齐。
+        additions.sort_by_key(|(_, target)| target.ends_with("thermal-normal.conf"));
+        for (path, target) in additions {
+            match fs::hard_link(&path, &target) {
+                Ok(()) => (),
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::AlreadyExists
+                        && target.symlink_metadata().is_ok_and(|m| m.is_file()) => {}
+                Err(e) => return Err(format!("无法补齐 {}：{e}", target.display())),
+            }
+        }
+        if !self.templates_ready() {
+            return Err("模板补齐未完成".into());
+        }
+        Ok(json!(true))
+    }
     fn status(&self) -> Res<Value> {
-        let locked = storage::preference(&self.root)?.unwrap_or(false);
-        let ready = self
-            .root
-            .join(&self.device)
-            .join("pro/thermal-normal.conf")
-            .is_file();
+        let locked = storage::effective_lock(storage::preference(&self.root)?)?;
+        let ready = self.templates_ready();
         let files: Vec<_> = list_conf_files(&self.sys)
             .into_iter()
             .filter(|n| crate::text::is_thermal_conf(n))
@@ -80,26 +135,7 @@ impl Context {
     fn lock(&self, change: Option<bool>) -> Res<Value> {
         let pref = self.root.join("thermal_lock");
         let saved = storage::preference(&self.root)?;
-        let prior = if let Some(value) = saved {
-            value
-        } else if change.is_some() {
-            false
-        } else if let Some(file) = list_conf_files(&self.sys).first() {
-            let output = Command::new("lsattr")
-                .arg(self.sys.join(file))
-                .output()
-                .map_err(|e| format!("lsattr: {e}"))?;
-            if !output.status.success() {
-                return Err(format!("lsattr 失败：{}", output.status));
-            }
-            String::from_utf8_lossy(&output.stdout)
-                .split_whitespace()
-                .next()
-                .ok_or("无法读取锁定状态")?
-                .contains('i')
-        } else {
-            false
-        };
+        let prior = storage::effective_lock(saved)?;
         let on = change.unwrap_or(prior);
         if change.is_some() {
             if let Err(e) = storage::protect(on) {
@@ -300,6 +336,7 @@ impl Context {
         }
         match op {
             "status" => self.status(),
+            "fillTemplates" => self.fill_templates(s(q, "stage")),
             "hardware" => Ok(frequency::hardware()),
             "lock" => self.lock(q["enabled"].as_bool()),
             "apply" => {

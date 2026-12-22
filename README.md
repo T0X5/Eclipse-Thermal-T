@@ -75,7 +75,7 @@
 
 ## **适用范围**
 
-- ARM64、Android 9 及以上、内核 **5.10 及以上**，已获得 Root 权限。
+- ARM64、Android 10 及以上、内核 **5.10 及以上**，已获得 Root 权限。
 - 需要小米温控服务 `mi_thermald`、原厂温控文件，以及 `/data/vendor/thermal/config` 目录；原厂配置位于 `/odm/etc` 或 `/vendor/etc`。
 - Monet 取色需 Android 12+；模糊和液态玻璃需 Android 13+ 及图形支持，均默认关闭。
 - 最低 Android 版本是安装门槛，不代表所有机型与系统均已验证。

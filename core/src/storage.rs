@@ -106,6 +106,51 @@ pub fn preference(root: &Path) -> Result<Option<bool>, String> {
     }
 }
 
+// 首次接管时检查所有受管文件；部分 ROM 的 lsattr 即使读取失败也返回 0。
+pub fn effective_lock(saved: Option<bool>) -> Result<bool, String> {
+    if let Some(value) = saved {
+        return Ok(value);
+    }
+    let files = managed(Path::new(&crate::apply::config_dir()))?;
+    if files.is_empty() {
+        return Ok(false);
+    }
+    let output = Command::new("lsattr")
+        .args(&files)
+        .output()
+        .map_err(|e| format!("lsattr: {e}"))?;
+    if !output.status.success() || !output.stderr.is_empty() {
+        return Err(format!(
+            "lsattr 失败（{}）：{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let mut pending: std::collections::HashSet<_> = files.into_iter().collect();
+    let mut locked = false;
+    let invalid = "无法完整读取配置锁定状态";
+    for line in std::str::from_utf8(&output.stdout)
+        .map_err(|_| invalid)?
+        .lines()
+    {
+        let (flags, name) = line.split_once(char::is_whitespace).ok_or(invalid)?;
+        if flags.len() < 5
+            || !flags
+                .bytes()
+                .all(|b| b == b'-' || b.is_ascii_alphanumeric())
+            || (!flags.contains('-') && !flags.contains('i'))
+            || !pending.remove(Path::new(name.trim_start()))
+        {
+            return Err(invalid.into());
+        }
+        locked |= flags.contains('i');
+    }
+    if !pending.is_empty() {
+        return Err(invalid.into());
+    }
+    Ok(locked)
+}
+
 pub fn restore_lock<T>(locked: bool, result: Result<T, String>) -> Result<T, String> {
     match protect(locked) {
         Ok(()) => result,
@@ -127,7 +172,7 @@ pub fn with_unlocked<T>(
     root: &Path,
     write: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let locked = preference(root)?.unwrap_or(false);
+    let locked = effective_lock(preference(root)?)?;
     if let Err(e) = protect(false) {
         return if locked {
             restore_lock(true, Err(e))

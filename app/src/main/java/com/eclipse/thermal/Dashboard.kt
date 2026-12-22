@@ -56,6 +56,14 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         prefs.edit { putInt("accentHue", hue) }
     }
 
+    var swipeBack by mutableStateOf(prefs.getBoolean("swipeBack", true))
+        private set
+
+    fun useSwipeBack(on: Boolean) {
+        swipeBack = on
+        prefs.edit { putBoolean("swipeBack", on) }
+    }
+
     var floating by mutableStateOf(prefs.getBoolean("floating", true))
         private set
 
@@ -179,8 +187,7 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         work {
             try {
                 if (!ready && id != "official") {
-                    api.prepare()
-                    ready = true
+                    api.prepare(fillMissing = true)
                 }
                 val status =
                     api.call("apply", JSONObject().put("selected", id).put("withStatus", true))

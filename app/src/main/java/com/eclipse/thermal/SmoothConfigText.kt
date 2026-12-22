@@ -29,7 +29,6 @@ private val syntax =
 private val section = Regex("""(?m)^[ \t]*\[([^\]\r\n]+)]""")
 
 class SmoothConfigText(context: Context) : EditText(context) {
-    // Editable 是唯一的实时草稿。只在保存、区域菜单等需要不可变文本时取快照。
     private var baseline = ""
     private var snapshot: String? = null
     private val headerVersion = mutableIntStateOf(0)
@@ -42,14 +41,18 @@ class SmoothConfigText(context: Context) : EditText(context) {
     internal fun documentText(): String = snapshot ?: editableText.toString().also { snapshot = it }
 
     internal fun sectionHeaders(): List<Pair<String, Int>> {
-        // 菜单显示时才订阅变更，关闭后重复打开复用同一份索引。
         headerVersion.intValue
-        return headers
-            ?: section
-                .findAll(documentText())
-                .map { it.groupValues[1] to it.range.first }
-                .toList()
-                .also { headers = it }
+        headers?.let {
+            return it
+        }
+        val text = documentText()
+        val match = section.toPattern().matcher(text)
+        val result = ArrayList<Pair<String, Int>>()
+        while (match.find()) {
+            result.add(text.substring(match.start(1), match.end(1)) to match.start())
+        }
+        headers = result
+        return result
     }
 
     internal fun markSaved(value: String) {
@@ -130,7 +133,7 @@ class SmoothConfigText(context: Context) : EditText(context) {
         palette[2] = comment
         if (!painted) {
             removeCallbacks(repaint)
-            paintSyntax(0, length())
+            paintChunk(0, length())
             painted = true
         } else {
             // 只换配色不重新解析；重新设置同一批 span 以失效原生文本绘制缓存。
@@ -160,14 +163,26 @@ class SmoothConfigText(context: Context) : EditText(context) {
                 var b = paintEnd.coerceIn(a, data.length)
                 while (a > 0 && data[a - 1] != '\n') a--
                 while (b < data.length && data[b] != '\n') b++
-                paintSyntax(a, b)
+                paintChunk(a, b)
             }
         }
 
-    private fun paintSyntax(a: Int, b: Int) {
-        paintStart = Int.MAX_VALUE
-        paintEnd = 0
+    private fun paintChunk(a: Int, end: Int) {
         val data = editableText
+        // 只在完整行之间分帧，未绘制的尾部和后续编辑共用同一待更新区间。
+        var b = a
+        var lines = 0
+        while (b < end) {
+            if (data[b++] == '\n' && (++lines >= 64 || b - a >= 8192)) break
+        }
+        if (b < end) {
+            paintStart = b
+            paintEnd = end
+            if (isAttachedToWindow) postOnAnimation(repaint)
+        } else {
+            paintStart = Int.MAX_VALUE
+            paintEnd = 0
+        }
         if (painted) {
             for (span in data.getSpans(a, b, TokenColor::class.java)) data.removeSpan(span)
         }

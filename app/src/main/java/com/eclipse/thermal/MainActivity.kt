@@ -37,6 +37,7 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState as MiSnackState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.nav.core.*
+import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 
 internal val modes =
     listOf(
@@ -99,6 +100,10 @@ internal fun Mark(i: Int) {
     }
 }
 
+private val pageTitles = listOf("定制温控", "性能调节", "配置编辑", "工具与设置")
+private val tabMotion =
+    tween<IntOffset>(durationMillis = 310, easing = CubicBezierEasing(.22f, .68f, .18f, 1f))
+
 private enum class Screen : NavKey {
     Main,
     Theme,
@@ -121,6 +126,12 @@ private fun App(vm: Dashboard) {
     fun close() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
     }
+    val swipe =
+        when {
+            !vm.swipeBack -> NavSwipeDirection.None
+            LocalLayoutDirection.current == LayoutDirection.Rtl -> NavSwipeDirection.RightToLeft
+            else -> NavSwipeDirection.LeftToRight
+        }
     NavDisplay(
         backStack = stack,
         modifier = Modifier.fillMaxSize(),
@@ -131,7 +142,7 @@ private fun App(vm: Dashboard) {
                 blockInputDuringTransition = true,
             ),
     ) {
-        entry<Screen> { route ->
+        entry<Screen>(swipeDismiss = swipe) { route ->
             when (route) {
                 Screen.Main ->
                     MainPages(vm, stack.size == 1) { next -> if (stack.size == 1) stack.add(next) }
@@ -161,9 +172,9 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
     var pendingPage by remember { mutableIntStateOf(-1) }
     val focus = LocalFocusManager.current
     val typing = WindowInsets.isImeVisible
-    val pageTitles = remember { listOf("定制温控", "性能调节", "配置编辑", "工具与设置") }
+
     fun go(next: Int) {
-        if (next == page || vm.switchingTo != null) return
+        if (!active || next == page || vm.switchingTo != null || pendingPage >= 0) return
         focus.clearFocus()
         if (dirty) pendingPage = next
         else {
@@ -240,19 +251,13 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
                     label = "mainTabs",
                     transitionSpec = {
                         val direction = if ((targetState > initialState) != rtl) 1 else -1
-                        val spec =
-                            spring<IntOffset>(
-                                stiffness = 322.2f,
-                                dampingRatio = 32.31f / (2f * kotlin.math.sqrt(322.2f)),
-                                visibilityThreshold = IntOffset(1, 1),
-                            )
-                        val enter = slideInHorizontally(spec) { direction * it }
-                        val exit = slideOutHorizontally(spec) { -direction * it }
+                        val enter = slideInHorizontally(tabMotion) { direction * it }
+                        val exit = slideOutHorizontally(tabMotion) { -direction * it }
                         (enter togetherWith exit) using null
                     },
                 ) { i ->
                     val behavior = if (mi && i != 2) MiuixScrollBehavior() else null
-                    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxSize().graphicsLayer()) {
                         val save =
                             when (i) {
                                 1 -> perfActions.preview

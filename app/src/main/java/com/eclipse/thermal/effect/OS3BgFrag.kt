@@ -3,7 +3,8 @@
 
 package com.eclipse.thermal.effect
 
-const val OS3_BG_FRAG = """
+const val OS3_BG_FRAG =
+    """
     uniform vec2 uResolution;
     uniform float uAnimTime;
     uniform vec4 uBound;

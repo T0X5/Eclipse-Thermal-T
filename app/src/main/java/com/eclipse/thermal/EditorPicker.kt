@@ -127,7 +127,11 @@ internal fun ConfigFilePicker(
     val query = rememberTextFieldState()
     val focus = LocalFocusManager.current
     val filter = query.text.toString().trim()
-    val results = remember(names, filter) { names.orEmpty().filter { it.contains(filter, true) } }
+    val results =
+        remember(names, filter) {
+            if (filter.isEmpty()) names.orEmpty()
+            else names.orEmpty().filter { it.contains(filter, true) }
+        }
     if (!LocalMi.current) {
         MaterialPicker(
             sources,
@@ -242,9 +246,7 @@ internal fun ConfigFilePicker(
                     itemsIndexed(results, key = { _, name -> name }) { i, name ->
                         val active = name == selected
                         val tint = if (active) c.primary else c.onSurface
-                        val top = if (i == 0) MiCorners.card else 0.dp
-                        val bottom = if (i == results.lastIndex) MiCorners.card else 0.dp
-                        val shape = RoundedCornerShape(top, top, bottom, bottom)
+                        val shape = MiCorners.group(i, results.lastIndex)
                         BasicComponent(
                             modifier = Modifier.clip(shape).background(c.surfaceContainer),
                             onClick = { pick(name) },

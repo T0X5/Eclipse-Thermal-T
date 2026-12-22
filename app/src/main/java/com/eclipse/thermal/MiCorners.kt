@@ -23,19 +23,34 @@ internal object MiCorners {
     val cardShape: Shape = Continuous(card)
     val insetShape: Shape = Continuous(inset)
 
-    private data class Continuous(val radius: Dp) : Shape {
+    private val first = Continuous(card, 0.dp)
+    private val last = Continuous(0.dp, card)
+
+    fun group(index: Int, lastIndex: Int): Shape =
+        when {
+            lastIndex == 0 -> cardShape
+            index == 0 -> first
+            index == lastIndex -> last
+            else -> androidx.compose.ui.graphics.RectangleShape
+        }
+
+    private data class Continuous(val radius: Dp, val bottom: Dp = radius) : Shape {
         override fun createOutline(
             size: Size,
             layoutDirection: LayoutDirection,
             density: Density,
         ): Outline {
             val px = with(density) { radius.toPx() }
+            val end = with(density) { bottom.toPx() }
             return Outline.Generic(
                 Path().apply {
                     addSquircleRect(
                         size.width,
                         size.height,
                         px,
+                        px,
+                        end,
+                        end,
                         squircleEnabled = android.os.Build.VERSION.SDK_INT >= 33,
                     )
                 }

@@ -83,9 +83,13 @@ private fun BackdropEffectScope.refract(lens: Boolean) {
     }
 }
 
-// Publish only changed channels. A long stretch/speed tail need not update every tab layer.
 private class DockFrame(motion: DockMotion) {
+    var runner: Job? = null
+
     var press by mutableFloatStateOf(motion.press.value)
+        private set
+
+    var lensVisible by mutableStateOf(motion.press.value > .001f)
         private set
 
     var shift by mutableFloatStateOf(motion.shift.value)
@@ -102,6 +106,7 @@ private class DockFrame(motion: DockMotion) {
 
     fun publish(motion: DockMotion) {
         press = motion.press.value
+        lensVisible = motion.press.value > .001f
         shift = motion.shift.value
         if (
             center == motion.center.value &&
@@ -167,7 +172,7 @@ internal fun Dock(
     val latestPage by rememberUpdatedState(page)
     val latestSelect by rememberUpdatedState(select)
     val motion = remember(titles.size) { DockMotion(page, titles.size) }
-    val scope = rememberCoroutineScope()
+    val scope = key(motion) { rememberCoroutineScope() }
     val scale = scope.coroutineContext[androidx.compose.ui.MotionDurationScale]
     val visual = remember(motion) { DockFrame(motion) }
     val tint =
@@ -222,10 +227,9 @@ internal fun Dock(
         else Modifier
     val mi = LocalMi.current
     val icons = if (mi) miSymbols() else emptyList()
-    var runner by remember(motion) { mutableStateOf<Job?>(null) }
     fun wake() {
-        if (runner?.isActive == true) return
-        runner =
+        if (visual.runner?.isActive == true) return
+        visual.runner =
             scope.launch {
                 var previous = 0L
                 do {
@@ -241,7 +245,7 @@ internal fun Dock(
             }
     }
     LaunchedEffect(motion, page) {
-        if (!motion.held) {
+        if (!motion.held && motion.target != page.toFloat()) {
             motion.settle(page)
             wake()
         }
@@ -252,11 +256,11 @@ internal fun Dock(
             Modifier.pointerInput(motion, rtl) {
                 try {
                     awaitEachGesture {
-                        val down =
-                            awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial,
-                            )
+                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        if (currentEvent.changes.size != 1) {
+                            currentEvent.changes.forEach { it.consume() }
+                            return@awaitEachGesture
+                        }
                         val slot = size.width.coerceAtLeast(1).toFloat() / motion.count
                         val index = (down.position.x / slot).toInt().coerceIn(0, titles.lastIndex)
                         val sign = if (rtl) -1f else 1f
@@ -266,16 +270,22 @@ internal fun Dock(
                         var commit = false
                         while (true) {
                             val e = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = e.changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed || e.changes.size != 1) break
+                            val change = e.changes.singleOrNull()
+                            if (change == null || change.id != down.id) {
+                                e.changes.forEach { it.consume() }
+                                break
+                            }
+                            if (change.isConsumed) break
                             val dx = change.position.x - down.position.x
                             val dy = change.position.y - down.position.y
                             if (
                                 !active &&
                                     abs(dy) > viewConfiguration.touchSlop &&
                                     abs(dy) > abs(dx)
-                            )
+                            ) {
+                                change.consume()
                                 break
+                            }
                             if (
                                 !active &&
                                     abs(dx) > viewConfiguration.touchSlop * .55f &&
@@ -283,6 +293,10 @@ internal fun Dock(
                             )
                                 active = true
                             if (active) change.consume()
+                            else if (change.pressed) {
+                                awaitPointerEvent(PointerEventPass.Final)
+                                if (change.isConsumed) break
+                            }
                             val end = size.width.toFloat()
                             val delta =
                                 change.position.x.coerceIn(0f, end) -
@@ -302,8 +316,10 @@ internal fun Dock(
                         if (commit && dest != latestPage) latestSelect(dest)
                     }
                 } finally {
-                    motion.settle(latestPage)
-                    wake()
+                    if (motion.held) {
+                        motion.settle(latestPage)
+                        wake()
+                    }
                 }
             }
     val idle =
@@ -361,8 +377,7 @@ internal fun Dock(
                                 shadowElevation = 8.dp.toPx() * alpha
                             }
                             .drawWithContent {
-                                if (visual.press > .001f) {
-                                    // Keep backdrop sampling live while the visible lens moves.
+                                if (visual.lensVisible) {
                                     visual.geometry
                                     visual.shift
                                     drawContent()

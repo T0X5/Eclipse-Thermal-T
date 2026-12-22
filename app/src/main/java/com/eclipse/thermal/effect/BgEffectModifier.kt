@@ -28,18 +28,20 @@ internal fun Modifier.bgEffectDraw(
     playing: Boolean,
     colorStage: () -> Float,
     alpha: () -> Float,
-): Modifier = this then BgEffectElement(
-    painter = painter,
-    preset = preset,
-    deviceType = deviceType,
-    isDarkTheme = isDarkTheme,
-    surface = surface,
-    effectBackground = effectBackground,
-    isFullSize = isFullSize,
-    playing = playing,
-    colorStage = colorStage,
-    alpha = alpha,
-)
+): Modifier =
+    this then
+        BgEffectElement(
+            painter = painter,
+            preset = preset,
+            deviceType = deviceType,
+            isDarkTheme = isDarkTheme,
+            surface = surface,
+            effectBackground = effectBackground,
+            isFullSize = isFullSize,
+            playing = playing,
+            colorStage = colorStage,
+            alpha = alpha,
+        )
 
 @SuppressLint("ModifierNodeInspectableProperties")
 private data class BgEffectElement(
@@ -55,55 +57,20 @@ private data class BgEffectElement(
     val alpha: () -> Float,
 ) : ModifierNodeElement<BgEffectNode>() {
 
-    override fun create(): BgEffectNode = BgEffectNode(
-        painter = painter,
-        preset = preset,
-        deviceType = deviceType,
-        isDarkTheme = isDarkTheme,
-        surface = surface,
-        effectBackground = effectBackground,
-        isFullSize = isFullSize,
-        playing = playing,
-        colorStage = colorStage,
-        alpha = alpha,
-    )
+    override fun create() = BgEffectNode(this)
 
     override fun update(node: BgEffectNode) {
-        node.update(
-            painter = painter,
-            preset = preset,
-            deviceType = deviceType,
-            isDarkTheme = isDarkTheme,
-            surface = surface,
-            effectBackground = effectBackground,
-            isFullSize = isFullSize,
-            playing = playing,
-            colorStage = colorStage,
-            alpha = alpha,
-        )
+        node.update(this)
     }
 }
 
-private class BgEffectNode(
-    private var painter: BgEffectPainter,
-    private var preset: BgEffectConfig.Config,
-    private var deviceType: DeviceType,
-    private var isDarkTheme: Boolean,
-    private var surface: Color,
-    private var effectBackground: Boolean,
-    private var isFullSize: Boolean,
-    private var playing: Boolean,
-    private var colorStage: () -> Float,
-    private var alpha: () -> Float,
-) : Modifier.Node(),
-    DrawModifierNode {
-
+private class BgEffectNode(private var params: BgEffectElement) :
+    Modifier.Node(), DrawModifierNode {
     private var animationJob: Job? = null
     private var animTime: Float = 0f
-    private var startOffset: Float = 0f
 
     override fun onAttach() {
-        if (playing) startAnimation()
+        if (params.playing) startAnimation()
     }
 
     override fun onDetach() {
@@ -111,75 +78,54 @@ private class BgEffectNode(
         animationJob = null
     }
 
-    fun update(
-        painter: BgEffectPainter,
-        preset: BgEffectConfig.Config,
-        deviceType: DeviceType,
-        isDarkTheme: Boolean,
-        surface: Color,
-        effectBackground: Boolean,
-        isFullSize: Boolean,
-        playing: Boolean,
-        colorStage: () -> Float,
-        alpha: () -> Float,
-    ) {
-        this.painter = painter
-        this.preset = preset
-        this.deviceType = deviceType
-        this.isDarkTheme = isDarkTheme
-        this.surface = surface
-        this.effectBackground = effectBackground
-        this.isFullSize = isFullSize
-        this.colorStage = colorStage
-        this.alpha = alpha
-
-        if (this.playing != playing) {
-            this.playing = playing
-            if (playing) {
-                startAnimation()
-            } else {
-                animationJob?.cancel()
-                animationJob = null
-            }
+    fun update(next: BgEffectElement) {
+        val wasPlaying = params.playing
+        params = next
+        if (!isAttached || wasPlaying == next.playing) return
+        if (next.playing) startAnimation()
+        else {
+            animationJob?.cancel()
+            animationJob = null
         }
-        invalidateDraw()
     }
 
     private fun startAnimation() {
         animationJob?.cancel()
-        startOffset = animTime
-        animationJob = coroutineScope.launch {
-            val minDeltaNanos = 1_000_000_000L / 30L
-            val origin = withFrameNanos { it }
-            var lastEmit = origin
-            while (isActive) {
-                val now = withFrameNanos { it }
-                if (now - lastEmit < minDeltaNanos) continue
-                lastEmit = now
-                animTime = startOffset + (now - origin) / 1_000_000_000f
-                invalidateDraw()
+        val startOffset = animTime
+        animationJob =
+            coroutineScope.launch {
+                val minDeltaNanos = 1_000_000_000L / 30L
+                val origin = withFrameNanos { it }
+                var lastEmit = origin
+                while (isActive) {
+                    val now = withFrameNanos { it }
+                    if (now - lastEmit < minDeltaNanos) continue
+                    lastEmit = now
+                    animTime = startOffset + (now - origin) / 1_000_000_000f
+                    invalidateDraw()
+                }
             }
-        }
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    override fun ContentDrawScope.draw() {
-        drawRect(surface)
-        if (effectBackground) {
-            val alphaValue = alpha()
-            if (alphaValue > 0f) {
-                val drawHeight = if (isFullSize) size.height * 0.8f else size.height * 0.5f
+    override fun ContentDrawScope.draw() =
+        with(params) {
+            drawRect(surface)
+            if (effectBackground) {
+                val alphaValue = alpha()
+                if (alphaValue > 0f) {
+                    val drawHeight = if (isFullSize) size.height * 0.8f else size.height * 0.5f
 
-                painter.updateResolution(size.width, size.height)
-                painter.updateBoundIfNeeded(drawHeight, size.height, size.width)
-                painter.updatePresetIfNeeded(deviceType, isDarkTheme)
-                painter.updateColors(preset, colorStage())
-                painter.updateAnimTime(animTime)
-                painter.updatePointsAnim(animTime, preset)
+                    painter.updateResolution(size.width, size.height)
+                    painter.updateBoundIfNeeded(drawHeight, size.height, size.width)
+                    painter.updatePresetIfNeeded(deviceType, isDarkTheme)
+                    painter.updateColors(preset, colorStage())
+                    painter.updateAnimTime(animTime)
+                    painter.updatePointsAnim(animTime, preset)
 
-                drawRect(painter.brush, alpha = alphaValue)
+                    drawRect(painter.brush, alpha = alphaValue)
+                }
             }
+            drawContent()
         }
-        drawContent()
-    }
 }

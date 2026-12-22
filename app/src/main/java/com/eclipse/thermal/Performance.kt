@@ -53,7 +53,6 @@ private val scopes = listOf("sys" to "系统", "mod" to "本地模板", "both" t
 private val temperature = Regex("[0-9]+([.][0-9]{1,3})?")
 
 private fun milli(s: String): Int? {
-    // Whole-degree slider positions are the hot path. Preserve exact decimal validation below.
     if (s.length in 1..6 && s.all { it in '0'..'9' }) return s.toInt() * 1000
     return runCatching {
             require(s.matches(temperature))
@@ -89,21 +88,11 @@ private class Limit(
     val choices: List<Pair<String, String>>,
 ) {
     val tiers = mutableStateListOf(Tier())
-    // Hardware choices are immutable for the draft, even when a card leaves the lazy viewport.
-    val sortedChoices by
-        lazy(LazyThreadSafetyMode.NONE) {
-            choices.sortedBy { it.second.substringBefore(' ').toDoubleOrNull() ?: 0.0 }
-        }
-    val choiceIndices by
-        lazy(LazyThreadSafetyMode.NONE) {
-            buildMap<String, Int> {
-                for (index in sortedChoices.indices.reversed()) put(
-                    sortedChoices[index].first,
-                    index,
-                )
-            }
-        }
-    val labels by lazy(LazyThreadSafetyMode.NONE) { choices.asReversed().toMap() }
+    val sortedChoices = choices.sortedBy { it.second.substringBefore(' ').toDoubleOrNull() ?: 0.0 }
+    val choiceIndices = buildMap {
+        for (index in sortedChoices.indices.reversed()) put(sortedChoices[index].first, index)
+    }
+    val labels = choices.asReversed().toMap()
 
     fun restore(originals: List<Tier>) {
         tiers.clear()
@@ -215,7 +204,7 @@ private class PerfDraft(val devices: List<Limit>) {
                         t.target == t.originalTarget &&
                         t.target.isNotEmpty() &&
                         t.target.all { it in '0'..'9' }
-                require(original || d.choices.any { it.first == t.target }) { "$label：请选择限制值" }
+                require(original || t.target in d.labels) { "$label：请选择限制值" }
                 values.put(t.json(label).put("target", t.target))
                 lines.add("$label：${d.display(t.target)}\n触发 ${t.trig} ℃ · 解除 ${t.clr} ℃")
             }
@@ -1329,9 +1318,9 @@ private fun PerformanceForm(
     onDirty: (Boolean) -> Unit,
 ) {
     var dest by remember { mutableStateOf(Destination(file = "thermal-normal.conf")) }
-    var files by remember(dest) { mutableStateOf<FileList?>(null) }
-    var loadError by remember(dest) { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var files by remember(dest, refresh) { mutableStateOf<FileList?>(null) }
+    var loadError by remember(dest, refresh) { mutableStateOf<String?>(null) }
 
     var pending by remember { mutableStateOf<Pending?>(null) }
     var preview by remember { mutableStateOf<Pair<JSONObject, String>?>(null) }
@@ -1375,9 +1364,7 @@ private fun PerformanceForm(
     LaunchedEffect(dirty) { onDirty(dirty) }
     val loading = dest
     LaunchedEffect(loading, refresh) {
-        loadError = null
         draft.resetLock()
-        files = null
         try {
             val (inventory, config) = inventory(api, loading, load = true)
             files = inventory

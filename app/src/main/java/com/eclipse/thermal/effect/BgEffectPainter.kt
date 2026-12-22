@@ -6,21 +6,17 @@ package com.eclipse.thermal.effect
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.Brush
-import top.yukonga.miuix.kmp.material.RuntimeShader
-import top.yukonga.miuix.kmp.material.asBrush
 import kotlin.math.cos
 import kotlin.math.sin
+import top.yukonga.miuix.kmp.material.RuntimeShader
+import top.yukonga.miuix.kmp.material.asBrush
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class BgEffectPainter {
 
-    val runtimeShader by lazy {
-        RuntimeShader(OS3_BG_FRAG).also {
-            initStaticUniforms(it)
-        }
-    }
+    val runtimeShader by lazy { RuntimeShader(OS3_BG_FRAG).also { initStaticUniforms(it) } }
 
-    val brush: Brush get() = runtimeShader.asBrush()
+    val brush: Brush by lazy { runtimeShader.asBrush() }
 
     private val resolution = FloatArray(2)
     private val bound = FloatArray(4)
@@ -107,20 +103,18 @@ internal class BgEffectPainter {
         cachedColorStage = stage
     }
 
-    private fun colorsForCycleIndex(preset: BgEffectConfig.Config, index: Int): FloatArray = when (index.mod(4)) {
-        1 -> preset.colors1
-        3 -> preset.colors3
-        else -> preset.colors2
-    }
+    private fun colorsForCycleIndex(preset: BgEffectConfig.Config, index: Int): FloatArray =
+        when (index.mod(4)) {
+            1 -> preset.colors1
+            3 -> preset.colors3
+            else -> preset.colors2
+        }
 
-    fun updateBoundIfNeeded(
-        logoHeight: Float,
-        totalHeight: Float,
-        totalWidth: Float,
-    ) {
-        if (cachedLogoHeight == logoHeight &&
-            cachedTotalHeight == totalHeight &&
-            cachedTotalWidth == totalWidth
+    fun updateBoundIfNeeded(logoHeight: Float, totalHeight: Float, totalWidth: Float) {
+        if (
+            cachedLogoHeight == logoHeight &&
+                cachedTotalHeight == totalHeight &&
+                cachedTotalWidth == totalWidth
         ) {
             return
         }
@@ -151,11 +145,7 @@ internal class BgEffectPainter {
         runtimeShader.setFloatUniform("uSaturateOffset", preset.saturateOffset)
     }
 
-    private fun updateBound(
-        logoHeight: Float,
-        totalHeight: Float,
-        totalWidth: Float,
-    ) {
+    private fun updateBound(logoHeight: Float, totalHeight: Float, totalWidth: Float) {
         val heightRatio = logoHeight / totalHeight
         if (totalWidth <= totalHeight) {
             bound[0] = 0f

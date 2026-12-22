@@ -13,7 +13,7 @@ private const val moduleEnabled =
 private const val guard =
     "if $moduleEnabled; then echo '请先停用 Eclipse 模块并重启，再使用独立版写入' >&2; exit 4; fi"
 private val gate = Mutex()
-private val writes = setOf("apply", "save", "frequency", "lock", "batch")
+private val writes = setOf("apply", "save", "frequency", "lock", "batch", "fillTemplates")
 private val invalidateHardware = setOf("frequency", "apply", "save", "status")
 
 class Api(context: Context) {
@@ -110,7 +110,7 @@ class Api(context: Context) {
             Inspection(info[0], info[1] == "module", JSONObject(info[2]).getJSONObject("data"))
         }
 
-    suspend fun prepare() =
+    suspend fun prepare(fillMissing: Boolean = false) =
         gate.withLock {
             run(
                 """
@@ -126,6 +126,10 @@ class Api(context: Context) {
         trap 'rm -rf "${'$'}tmp"' EXIT
         '$bin' build "${'$'}src" "${'$'}tmp"
         for m in cool pro extreme danger; do [ -f "${'$'}tmp/${'$'}m/thermal-normal.conf" ] || exit 1; done
+        if [ "$fillMissing" = true ]; then
+            printf '{"action":"fillTemplates","stage":"%s"}' "${'$'}tmp" | '$bin' ui
+            exit ${'$'}?
+        fi
         old="${'$'}tmp.previous"
         if [ -e "${'$'}old" ]; then exit 1; fi
         if [ -d "${'$'}d" ]; then mv "${'$'}d" "${'$'}old"; fi

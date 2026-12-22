@@ -12,6 +12,8 @@ internal class DockSpring(
     private val omega = sqrt(stiffness)
     private val decay = omega * damping
     private val frequency = omega * sqrt(1f - damping * damping)
+    private val springRate = omega * omega
+    private val velocityEpsilon = epsilon * omega
     var value = initial
         private set
 
@@ -26,8 +28,8 @@ internal class DockSpring(
         val cs = if (damping == 1f) 1f else cos(frequency * dt)
         val sn = if (damping == 1f) dt else sin(frequency * dt) / frequency
         val offset = envelope * (x * cs + a * sn)
-        velocity = envelope * (velocity * cs - (decay * velocity + omega * omega * x) * sn)
-        if (abs(offset) < epsilon && abs(velocity) < epsilon * omega) {
+        velocity = envelope * (velocity * cs - (decay * velocity + springRate * x) * sn)
+        if (abs(offset) < epsilon && abs(velocity) < velocityEpsilon) {
             value = target
             velocity = 0f
             return false

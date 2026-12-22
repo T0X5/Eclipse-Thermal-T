@@ -180,7 +180,7 @@ internal fun ThemePage(vm: Dashboard, back: () -> Unit) {
                 Box(
                     Modifier.fillMaxWidth()
                         .height(114.dp)
-                        .clip(if (mi) MiCorners.cardShape else RoundedCornerShape(20.dp)),
+                        .clip(if (mi) MiCorners.cardShape else RoundedCornerShape(26.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Canvas(
@@ -255,6 +255,15 @@ internal fun ThemePage(vm: Dashboard, back: () -> Unit) {
                             vm.useGlass(it)
                         }
                     }
+                }
+                AdaptiveCard {
+                    EffectRow(
+                        ToolGlyph.BackGesture,
+                        "预测性返回手势",
+                        "在二级页面横滑预览上一页，滑回可取消",
+                        vm.swipeBack,
+                        change = vm::useSwipeBack,
+                    )
                 }
             }
         }
