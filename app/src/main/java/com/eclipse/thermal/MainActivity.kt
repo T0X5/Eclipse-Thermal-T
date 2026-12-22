@@ -189,7 +189,6 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
             },
             dismissButton = { DialogConfirm(onClick = { pendingPage = -1 }) { Text("继续编辑") } },
         )
-    val behavior = if (mi && page != 2) key(page) { MiuixScrollBehavior() } else null
     val dockVisible = !typing && !(page == 2 && editActions.full)
     val overlay = dockVisible && (vm.floating || vm.blurBar)
     val backdrop =
@@ -229,92 +228,100 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
             CompositionLocalProvider(LocalDockSpace provides reserve) {
-                Column(
-                    Modifier.fillMaxSize()
-                        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-                ) {
-                    val save =
-                        when (page) {
-                            1 -> perfActions.preview
-                            2 -> editActions.save
-                            else -> null
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                AnimatedContent(
+                    targetState = page,
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .clipToBounds()
+                            .then(
+                                if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier
+                            ),
+                    label = "mainTabs",
+                    transitionSpec = {
+                        val direction = if ((targetState > initialState) != rtl) 1 else -1
+                        val spec =
+                            spring<IntOffset>(
+                                stiffness = 322.2f,
+                                dampingRatio = 32.31f / (2f * kotlin.math.sqrt(322.2f)),
+                                visibilityThreshold = IntOffset(1, 1),
+                            )
+                        val enter = slideInHorizontally(spec) { direction * it }
+                        val exit = slideOutHorizontally(spec) { -direction * it }
+                        (enter togetherWith exit) using null
+                    },
+                ) { i ->
+                    val behavior = if (mi && i != 2) MiuixScrollBehavior() else null
+                    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                        val save =
+                            when (i) {
+                                1 -> perfActions.preview
+                                2 -> editActions.save
+                                else -> null
+                            }
+                        val undo =
+                            when (i) {
+                                1 -> perfActions.undo
+                                2 -> editActions.undo
+                                else -> null
+                            }
+                        val reload: () -> Unit = {
+                            if (i == 2 && editActions.reload != null) editActions.reload?.invoke()
+                            else vm.connect()
                         }
-                    val undo =
-                        when (page) {
-                            1 -> perfActions.undo
-                            2 -> editActions.undo
-                            else -> null
-                        }
-                    val reload: () -> Unit = {
-                        if (page == 2 && editActions.reload != null) editActions.reload?.invoke()
-                        else vm.connect()
-                    }
-                    if (!(page == 2 && editActions.full) && (!typing || page !in 1..2))
-                        if (mi) MiHeader(behavior, pageTitles[page], !vm.busy, undo, save, reload)
-                        else
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .padding(
-                                        start = 22.dp,
-                                        end = 13.dp,
-                                        top = 12.dp,
-                                        bottom = 8.dp,
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "ECLIPSE  /  ${Build.DEVICE.uppercase()}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        letterSpacing = 2.sp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    AnimatedContent(
-                                        page,
-                                        label = "title",
-                                        transitionSpec = {
-                                            (fadeIn(tween(145, 30)) +
-                                                slideInVertically(tween(180)) {
-                                                    it / 6
-                                                }) togetherWith
-                                                (fadeOut(tween(90)) +
-                                                    slideOutVertically(tween(115)) { -it / 7 })
-                                        },
-                                    ) { tab ->
+                        if (!(i == 2 && editActions.full) && (!typing || i !in 1..2))
+                            if (mi) MiHeader(behavior, pageTitles[i], !vm.busy, undo, save, reload)
+                            else
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .padding(
+                                            start = 22.dp,
+                                            end = 13.dp,
+                                            top = 12.dp,
+                                            bottom = 8.dp,
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
                                         Text(
-                                            pageTitles[tab],
+                                            "ECLIPSE  /  ${Build.DEVICE.uppercase()}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            letterSpacing = 2.sp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            pageTitles[i],
                                             fontSize = 32.sp,
                                             fontWeight = FontWeight.Bold,
                                         )
                                     }
+                                    if (undo != null)
+                                        TextButton(onClick = undo, enabled = !vm.busy) {
+                                            Text("撤销")
+                                        }
+                                    if (save != null) ActionButton("保存", !vm.busy, click = save)
+                                    else
+                                        ActionButton(
+                                            when {
+                                                vm.linked -> "刷新"
+                                                vm.busy -> "连接中…"
+                                                else -> "重试 Root"
+                                            },
+                                            !vm.busy && !dirty,
+                                            primary = false,
+                                            click = reload,
+                                        )
                                 }
-                                if (undo != null)
-                                    TextButton(onClick = undo, enabled = !vm.busy) { Text("撤销") }
-                                if (save != null) ActionButton("保存", !vm.busy, click = save)
-                                else
-                                    ActionButton(
-                                        when {
-                                            vm.linked -> "刷新"
-                                            vm.busy -> "连接中…"
-                                            else -> "重试 Root"
-                                        },
-                                        !vm.busy && !dirty,
-                                        primary = false,
-                                        click = reload,
+                        Box(Modifier.fillMaxWidth().height(3.dp)) {
+                            if (vm.busy) {
+                                if (mi)
+                                    top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
+                                        Modifier.fillMaxWidth()
                                     )
+                                else LinearProgressIndicator(Modifier.fillMaxWidth())
                             }
-                    Box(Modifier.fillMaxWidth().height(3.dp)) {
-                        if (vm.busy) {
-                            if (mi)
-                                top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
-                                    Modifier.fillMaxWidth()
-                                )
-                            else LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
-                    }
-                    AnimatedContent(
-                        page,
-                        modifier =
+                        Box(
                             Modifier.weight(1f)
                                 .fillMaxWidth()
                                 .clipToBounds()
@@ -322,61 +329,62 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
                                     if (behavior != null)
                                         Modifier.nestedScroll(behavior.nestedScrollConnection)
                                     else Modifier
-                                ),
-                        label = "pages",
-                        transitionSpec = {
-                            val side = if (targetState > initialState) 1 else -1
-                            val duration = 170
-                            val entry =
-                                slideInHorizontally(
-                                    tween(duration, easing = LinearOutSlowInEasing)
-                                ) {
-                                    side * it / 22
-                                } + fadeIn(tween(120))
-                            val exit = fadeOut(tween(75))
-                            (entry togetherWith exit) using null
-                        },
-                    ) { i ->
-                        when {
-                            i == 0 -> Home(vm)
-                            vm.switchingTo != null ->
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("正在切换温控…")
-                                }
-                            i == 3 ->
-                                Tools(
-                                    vm,
-                                    openTheme = {
-                                        focus.clearFocus()
-                                        open(Screen.Theme)
-                                    },
-                                    openAbout = {
-                                        focus.clearFocus()
-                                        open(Screen.About)
-                                    },
                                 )
-                            !vm.linked && vm.busy ->
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("正在读取设备配置…")
-                                }
-                            !vm.linked && i == 1 -> PerformanceNotice(null) { vm.connect() }
-                            !vm.linked ->
-                                Column(Modifier.padding(18.dp)) {
-                                    Block {
-                                        Text("请在 KernelSU 中授权「定制温控」后重试")
-                                        Button(onClick = { vm.connect() }, enabled = !vm.busy) {
-                                            Text("重试连接")
+                        ) {
+                            when {
+                                i == 0 -> Home(vm)
+                                vm.switchingTo != null ->
+                                    Box(
+                                        Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("正在切换温控…")
+                                    }
+                                i == 3 ->
+                                    Tools(
+                                        vm,
+                                        openTheme = {
+                                            focus.clearFocus()
+                                            open(Screen.Theme)
+                                        },
+                                        openAbout = {
+                                            focus.clearFocus()
+                                            open(Screen.About)
+                                        },
+                                    )
+                                !vm.linked && vm.busy ->
+                                    Box(
+                                        Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("正在读取设备配置…")
+                                    }
+                                !vm.linked && i == 1 -> PerformanceNotice(null) { vm.connect() }
+                                !vm.linked ->
+                                    Column(Modifier.padding(18.dp)) {
+                                        Block {
+                                            Text("请在 KernelSU 中授权「定制温控」后重试")
+                                            Button(onClick = { vm.connect() }, enabled = !vm.busy) {
+                                                Text("重试连接")
+                                            }
                                         }
                                     }
-                                }
-                            i == 1 ->
-                                Performance(vm.mode, vm.api, perfActions, openHome = { go(0) }) {
-                                    if (page == 1) dirty = it
-                                }
-                            i == 2 && vm.mode == "official" -> OfficialEditor { go(0) }
-                            i == 2 ->
-                                Editor(vm.mode, vm.api, editActions) { if (page == 2) dirty = it }
-                            else -> Unit
+                                i == 1 ->
+                                    Performance(
+                                        vm.mode,
+                                        vm.api,
+                                        perfActions,
+                                        openHome = { go(0) },
+                                    ) {
+                                        if (page == 1) dirty = it
+                                    }
+                                i == 2 && vm.mode == "official" -> OfficialEditor { go(0) }
+                                i == 2 ->
+                                    Editor(vm.mode, vm.api, editActions) {
+                                        if (page == 2) dirty = it
+                                    }
+                                else -> Unit
+                            }
                         }
                     }
                 }
