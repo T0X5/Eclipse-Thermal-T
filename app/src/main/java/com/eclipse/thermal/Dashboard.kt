@@ -56,6 +56,15 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         prefs.edit { putInt("accentHue", hue) }
     }
 
+    var themeMode by mutableIntStateOf(prefs.getInt("themeMode", 0).takeIf { it in 0..2 } ?: 0)
+        private set
+
+    fun selectThemeMode(value: Int) {
+        if (value !in 0..2 || value == themeMode) return
+        themeMode = value
+        prefs.edit { putInt("themeMode", value) }
+    }
+
     var swipeBack by mutableStateOf(prefs.getBoolean("swipeBack", false))
         private set
 

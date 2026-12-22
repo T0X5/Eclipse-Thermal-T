@@ -69,7 +69,7 @@ android {
         applicationId = "com.eclipse.thermal"
         minSdk = 29
         targetSdk = 37
-        versionCode = 261310
+        versionCode = 261311
         versionName = "v$coreVersion"
     }
 

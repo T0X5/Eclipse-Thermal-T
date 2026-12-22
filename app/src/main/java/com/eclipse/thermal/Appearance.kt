@@ -2,19 +2,26 @@
 
 package com.eclipse.thermal
 
+import android.content.res.Configuration
 import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import androidx.core.view.WindowCompat
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiButtons
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiNav
 import top.yukonga.miuix.kmp.basic.NavigationBarDefaults as MiNavDefaults
@@ -33,12 +40,36 @@ internal val LocalMi = staticCompositionLocalOf { false }
 @Composable
 internal fun EclipseTheme(vm: Dashboard, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    val system = LocalConfiguration.current
+    val dark =
+        when (vm.themeMode) {
+            1 -> false
+            2 -> true
+            else -> isSystemInDarkTheme()
+        }
+    val localConfig =
+        remember(system, dark) {
+            Configuration(system).apply {
+                uiMode =
+                    (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        if (dark) Configuration.UI_MODE_NIGHT_YES
+                        else Configuration.UI_MODE_NIGHT_NO
+            }
+        }
+    val window = LocalActivity.current?.window
+    val view = LocalView.current
+    DisposableEffect(window, view, dark) {
+        if (window != null)
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        onDispose {}
+    }
     val mi = vm.miuix
     val monet = vm.monet
-    val config = LocalConfiguration.current
     val systemBase =
-        remember(ctx, dark, monet, config) {
+        remember(ctx, dark, monet, system) {
             when {
                 monet && Build.VERSION.SDK_INT >= 31 ->
                     if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
@@ -134,6 +165,7 @@ internal fun EclipseTheme(vm: Dashboard, content: @Composable () -> Unit) {
         motionScheme = if (mi) MotionScheme.standard() else MotionScheme.expressive(),
     ) {
         CompositionLocalProvider(
+            LocalConfiguration provides localConfig,
             LocalMi provides mi,
             LocalSystemAccent provides systemBase.primary,
         ) {
@@ -328,6 +360,7 @@ internal fun ThemeSettings(vm: Dashboard) {
                         }
                     }
                 }
+                ThemeModeRow(vm)
                 EffectRow(ToolGlyph.Monet, "Monet 取色", note, vm.monet, available, vm::useMonet)
                 Reveal(vm.monet) { AccentPicker(vm, LocalSystemAccent.current) }
             }
@@ -361,3 +394,61 @@ internal fun miFilledBackground(): Color {
 @Composable
 internal fun miFilledColors() =
     MiButtons.textButtonColorsPrimary(color = miFilledBackground(), textColor = Color.White)
+
+private val themeOptions = listOf("跟随系统", "浅色", "深色")
+
+@Composable
+private fun ThemeModeRow(vm: Dashboard) {
+    val c = MaterialTheme.colorScheme
+    val mi = LocalMi.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 2.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            "外观模式",
+            Modifier.padding(start = 4.dp),
+            style = MaterialTheme.typography.titleMedium,
+            color = c.onSurface,
+        )
+        if (mi)
+            top.yukonga.miuix.kmp.basic.TabRowWithContour(
+                tabs = themeOptions,
+                selectedTabIndex = vm.themeMode,
+                onTabSelected = vm::selectThemeMode,
+                modifier = Modifier.fillMaxWidth(),
+                minWidth = 0.dp,
+                maxWidth = 600.dp,
+                height = 38.dp,
+                itemSpacing = 3.dp,
+            )
+        else
+            Row(
+                Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                themeOptions.forEachIndexed { index, name ->
+                    val chosen = index == vm.themeMode
+                    val start = if (index == 0 || chosen) 24.dp else 7.dp
+                    val end = if (index == 2 || chosen) 24.dp else 7.dp
+                    Box(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(start, end, end, start))
+                            .background(if (chosen) c.primary else c.surfaceContainerHighest)
+                            .selectable(chosen, role = Role.RadioButton) {
+                                vm.selectThemeMode(index)
+                            }
+                            .heightIn(min = 46.dp)
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (chosen) c.onPrimary else c.onSurface,
+                        )
+                    }
+                }
+            }
+    }
+}
