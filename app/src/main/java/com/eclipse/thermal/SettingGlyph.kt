@@ -13,6 +13,9 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 internal enum class ToolGlyph(val path: String) {
+    About(
+        "M6 2H14L21 9V20Q21 22 19 22H5Q3 22 3 20V4Q3 2 6 2Z M12 9A2.4 2.4 0 1 0 12 13.8A2.4 2.4 0 1 0 12 9Z M7 19C7 14 17 14 17 19Z"
+    ),
     Theme(
         "M2 5Q2 2 5 2H9Q10.5 2 10.5 3.5V12Q10.5 13.5 9 13.5H3.5Q2 13.5 2 12Z M13 3.5Q13 2 14.5 2H19Q22 2 22 5V7Q22 8.5 20.5 8.5H14.5Q13 8.5 13 7Z M2 17.5Q2 16 3.5 16H9Q10.5 16 10.5 17.5V20.5Q10.5 22 9 22H5Q2 22 2 19Z M13 12.5Q13 11 14.5 11H20.5Q22 11 22 12.5V19Q22 22 19 22H14.5Q13 22 13 20.5Z"
     ),
