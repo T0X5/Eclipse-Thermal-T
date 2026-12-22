@@ -55,7 +55,12 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 private const val projectUrl = "https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android"
 private const val groupNumber = "602395784"
 
-private fun Context.openGroup() {
+internal fun Context.openProject() {
+    runCatching { startActivity(Intent(Intent.ACTION_VIEW, projectUrl.toUri())) }
+        .onFailure { Toast.makeText(this, "未找到可用浏览器", Toast.LENGTH_SHORT).show() }
+}
+
+internal fun Context.openGroup() {
     getSystemService(ClipboardManager::class.java)
         ?.setPrimaryClip(ClipData.newPlainText("定制温控 QQ 群", groupNumber))
     val intent =
@@ -438,17 +443,7 @@ private fun AboutContent(
                     ) {
                         ArrowPreference(
                             title = "在 GitHub 查看源码",
-                            onClick = {
-                                runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, projectUrl.toUri())
-                                        )
-                                    }
-                                    .onFailure {
-                                        Toast.makeText(context, "未找到可用浏览器", Toast.LENGTH_SHORT)
-                                            .show()
-                                    }
-                            },
+                            onClick = { context.openProject() },
                         )
                         ArrowPreference(title = "加入我们的 QQ 群聊", onClick = { context.openGroup() })
                     }

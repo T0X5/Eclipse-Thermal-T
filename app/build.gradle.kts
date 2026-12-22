@@ -69,7 +69,7 @@ android {
         applicationId = "com.eclipse.thermal"
         minSdk = 29
         targetSdk = 37
-        versionCode = 261306
+        versionCode = 261307
         versionName = "v$coreVersion"
     }
 
@@ -113,6 +113,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc06")

@@ -16,6 +16,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
@@ -35,6 +36,7 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost as MiSnackHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState as MiSnackState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.nav.core.*
 
 internal val modes =
     listOf(
@@ -97,12 +99,60 @@ internal fun Mark(i: Int) {
     }
 }
 
+private enum class Screen : NavKey {
+    Main,
+    Theme,
+    About,
+}
+
+private val screenSaver =
+    Saver<NavBackStack, String>(
+        save = { (it.last() as Screen).name },
+        restore = { name ->
+            navBackStackOf(Screen.Main).apply {
+                Screen.entries.firstOrNull { it.name == name && it != Screen.Main }?.let { add(it) }
+            }
+        },
+    )
+
 @Composable
 private fun App(vm: Dashboard) {
+    val stack = rememberSaveable(saver = screenSaver) { navBackStackOf(Screen.Main) }
+    fun close() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+    NavDisplay(
+        backStack = stack,
+        modifier = Modifier.fillMaxSize(),
+        onBack = ::close,
+        effects =
+            NavDisplayEffects(
+                cornerClipRadius = rememberNavSystemCornerRadius(),
+                blockInputDuringTransition = true,
+            ),
+    ) {
+        entry<Screen> { route ->
+            when (route) {
+                Screen.Main ->
+                    MainPages(vm, stack.size == 1) { next -> if (stack.size == 1) stack.add(next) }
+                Screen.Theme ->
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .safeDrawingPadding()
+                    ) {
+                        ThemePage(vm, ::close)
+                    }
+                Screen.About -> if (LocalMi.current) AboutPage(::close) else MaterialAbout(::close)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
     val mi = LocalMi.current
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var theme by rememberSaveable { mutableStateOf(false) }
-    var about by rememberSaveable { mutableStateOf(false) }
     val h = LocalHapticFeedback.current
 
     var dirty by remember { mutableStateOf(false) }
@@ -120,9 +170,7 @@ private fun App(vm: Dashboard) {
             page = next
         }
     }
-    BackHandler(page != 0 || theme || about) {
-        if (about) about = false else if (theme) theme = false else go(0)
-    }
+    BackHandler(active && page != 0) { go(0) }
     if (pendingPage >= 0)
         AppDialog(
             onDismissRequest = { pendingPage = -1 },
@@ -141,9 +189,8 @@ private fun App(vm: Dashboard) {
             },
             dismissButton = { DialogConfirm(onClick = { pendingPage = -1 }) { Text("继续编辑") } },
         )
-    val behavior =
-        if (mi && !theme && !about && page != 2) key(page) { MiuixScrollBehavior() } else null
-    val dockVisible = !theme && !about && !typing && !(page == 2 && editActions.full)
+    val behavior = if (mi && page != 2) key(page) { MiuixScrollBehavior() } else null
+    val dockVisible = !typing && !(page == 2 && editActions.full)
     val overlay = dockVisible && (vm.floating || vm.blurBar)
     val backdrop =
         if (overlay && vm.blurBar && glassAvailable)
@@ -180,14 +227,7 @@ private fun App(vm: Dashboard) {
                     }
         },
     ) { insets ->
-        // 关于页的背景延伸至系统栏，安全区由它自己的 Scaffold 和顶栏处理。
-        val contentInsets = if (about) PaddingValues(0.dp) else insets
-        Box(
-            Modifier.fillMaxSize()
-                .padding(contentInsets)
-                .consumeWindowInsets(contentInsets)
-                .imePadding()
-        ) {
+        Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
             CompositionLocalProvider(LocalDockSpace provides reserve) {
                 Column(
                     Modifier.fillMaxSize()
@@ -209,12 +249,7 @@ private fun App(vm: Dashboard) {
                         if (page == 2 && editActions.reload != null) editActions.reload?.invoke()
                         else vm.connect()
                     }
-                    if (
-                        !theme &&
-                            !about &&
-                            !(page == 2 && editActions.full) &&
-                            (!typing || page !in 1..2)
-                    )
+                    if (!(page == 2 && editActions.full) && (!typing || page !in 1..2))
                         if (mi) MiHeader(behavior, pageTitles[page], !vm.busy, undo, save, reload)
                         else
                             Row(
@@ -268,18 +303,17 @@ private fun App(vm: Dashboard) {
                                         click = reload,
                                     )
                             }
-                    if (!theme && !about)
-                        Box(Modifier.fillMaxWidth().height(3.dp)) {
-                            if (vm.busy) {
-                                if (mi)
-                                    top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
-                                        Modifier.fillMaxWidth()
-                                    )
-                                else LinearProgressIndicator(Modifier.fillMaxWidth())
-                            }
+                    Box(Modifier.fillMaxWidth().height(3.dp)) {
+                        if (vm.busy) {
+                            if (mi)
+                                top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
+                                    Modifier.fillMaxWidth()
+                                )
+                            else LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
+                    }
                     AnimatedContent(
-                        if (about) 5 else if (theme) 4 else page,
+                        page,
                         modifier =
                             Modifier.weight(1f)
                                 .fillMaxWidth()
@@ -292,15 +326,14 @@ private fun App(vm: Dashboard) {
                         label = "pages",
                         transitionSpec = {
                             val side = if (targetState > initialState) 1 else -1
-                            val detail = targetState >= 4 || initialState >= 4
-                            val duration = if (detail) 235 else 170
+                            val duration = 170
                             val entry =
                                 slideInHorizontally(
                                     tween(duration, easing = LinearOutSlowInEasing)
                                 ) {
-                                    side * it / if (detail) 7 else 22
-                                } + fadeIn(tween(if (detail) 155 else 120))
-                            val exit = fadeOut(tween(if (detail) 110 else 75))
+                                    side * it / 22
+                                } + fadeIn(tween(120))
+                            val exit = fadeOut(tween(75))
                             (entry togetherWith exit) using null
                         },
                     ) { i ->
@@ -315,15 +348,13 @@ private fun App(vm: Dashboard) {
                                     vm,
                                     openTheme = {
                                         focus.clearFocus()
-                                        theme = true
+                                        open(Screen.Theme)
                                     },
                                     openAbout = {
                                         focus.clearFocus()
-                                        about = true
+                                        open(Screen.About)
                                     },
                                 )
-                            i == 4 -> ThemePage(vm) { theme = false }
-                            i == 5 -> AboutPage { about = false }
                             !vm.linked && vm.busy ->
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text("正在读取设备配置…")
