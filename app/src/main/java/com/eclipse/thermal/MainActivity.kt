@@ -180,7 +180,14 @@ private fun App(vm: Dashboard) {
                     }
         },
     ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
+        // 关于页的背景延伸至系统栏，安全区由它自己的 Scaffold 和顶栏处理。
+        val contentInsets = if (about) PaddingValues(0.dp) else insets
+        Box(
+            Modifier.fillMaxSize()
+                .padding(contentInsets)
+                .consumeWindowInsets(contentInsets)
+                .imePadding()
+        ) {
             CompositionLocalProvider(LocalDockSpace provides reserve) {
                 Column(
                     Modifier.fillMaxSize()

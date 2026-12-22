@@ -25,3 +25,5 @@
 - [typenum 1.20.1](licenses/typenum.txt) — MIT OR Apache-2.0
 - [version_check 0.9.5](licenses/version_check.txt) — MIT/Apache-2.0
 - [zmij 1.0.23](licenses/zmij.txt) — MIT
+
+关于页面改编自 [KernelSU Manager AboutMiuix](https://github.com/tiann/KernelSU/blob/aa2bf79f14b2ccb416f6e9cf5cc7ff3d76210e15/manager/app/src/main/java/me/weishu/kernelsu/ui/screen/about/AboutMiuix.kt)（GPL-3.0）。背景使用同一提交中的 `component/miuix/effect`（源自 compose-miuix-ui 示例），适配本应用的包名、主题、低版本回退、横屏布局及动画帧率。
