@@ -56,7 +56,7 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         prefs.edit { putInt("accentHue", hue) }
     }
 
-    var swipeBack by mutableStateOf(prefs.getBoolean("swipeBack", true))
+    var swipeBack by mutableStateOf(prefs.getBoolean("swipeBack", false))
         private set
 
     fun useSwipeBack(on: Boolean) {

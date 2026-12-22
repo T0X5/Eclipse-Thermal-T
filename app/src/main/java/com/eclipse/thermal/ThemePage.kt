@@ -260,7 +260,7 @@ internal fun ThemePage(vm: Dashboard, back: () -> Unit) {
                     EffectRow(
                         ToolGlyph.BackGesture,
                         "预测性返回手势",
-                        "在二级页面横滑预览上一页，滑回可取消",
+                        "启用对预测性返回手势的支持",
                         vm.swipeBack,
                         change = vm::useSwipeBack,
                     )
