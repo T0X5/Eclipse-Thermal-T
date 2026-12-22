@@ -1,0 +1,110 @@
+"""Run from the project root with a four-mode fixture directory. No live writes."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+binary = Path('core/target/aarch64-unknown-linux-musl/release/eclipse').resolve()
+fixture = Path(sys.argv[1]).resolve()
+with tempfile.TemporaryDirectory() as td:
+    root = Path(td)
+    mod = root / 'Eclipse-thermal'
+    sysdir = root / 'thermal/config'
+    sysdir.mkdir(parents=True)
+    shutil.copytree(fixture, mod/'dali')
+    env = dict(os.environ, PATH=td+':/bin:/usr/bin', ECLIPSE_THERMAL=str(sysdir.parent), ECLIPSE_DATA_DIR=str(mod))
+    for cmd, body in {'getprop':'if [ "$1" = ro.product.device ];then echo dali;else echo running;fi', 'pidof':'cat pid', 'setprop':'echo $$ > pid', 'chown':':', 'restorecon':':', 'chattr':'echo "$1" >> attrs'}.items():
+        f=root/cmd
+        f.write_text('#!/bin/sh\n'+body+'\n')
+        f.chmod(0o755)
+    (root/'pid').write_text('1')
+    def ui(action,fail=False,**kwargs):
+        p=subprocess.run([binary,'ui'],cwd=root,env=env,input=json.dumps(dict(action=action,**kwargs)).encode(),capture_output=True,timeout=12)
+        res=json.loads(p.stdout)
+        assert (p.returncode==1 and 'error' in res) if fail else p.returncode==0, res
+        return res.get('data')
+    def files(p):return {f.name:f.read_bytes() for f in p.glob('thermal*.conf')}
+    other=sysdir/'untouched/foreign.conf';other.parent.mkdir();other.write_text('keep')
+    total=empty=0
+    for mode in ('cool','extreme','danger','official','pro'):
+        if mode=='official':
+            ui('lock',enabled=True)
+            (sysdir/'.extra').write_text('hidden')
+        result=ui('apply',selected=mode,withStatus=True)
+        assert result['mode']==mode and result['service']=='running' and not result['edited']
+        if mode=='official':
+            assert not list(sysdir.iterdir()) and not result['locked'] and not result['needsRestore']
+            assert ui('status')['mode']=='official' and (mod/'thermal_lock').read_text().strip()=='0'
+            assert (root/'attrs').read_text().splitlines()[-1]=='-i'
+            assert next(mod.glob('restore-*/.extra')).read_text()=='hidden'
+            other=next(mod.glob('restore-*/untouched/foreign.conf'))
+            (sysdir/'files.ini').write_text('official\n')
+            assert ui('status')['needsRestore']
+            ui('apply',selected='official',withStatus=True)
+            assert not list(sysdir.iterdir())
+        assert other.read_text()=='keep'
+        assert files(sysdir)==files(fixture/mode)
+        for name,data in files(sysdir).items():
+            args=dict(source='config',file=name,mode=mode)
+            txt=ui('load',raw=True,**args)['rawText']
+            if not txt:
+                assert mode=='danger'
+                empty+=1
+            ui('save',where='sys',rawText=txt,expectedText=txt,**args)
+            assert (sysdir/name).read_bytes()==data
+            total+=1
+    print('modes=5, roundtrip=',total,'placeholders=',empty)
+    args=dict(source='config',file='thermal-normal.conf',mode='pro')
+    initial=ui('openEditor',mode='pro')
+    assert initial['file']==args['file'] and initial['rawText']==ui('load',raw=True,**args)['rawText']
+    for scope in ('sys','both','mod'):
+        inv=ui('inventory',where=scope,scene='daily',file=args['file'],mode='pro')
+        for key,src in [('sys','config'),('mod','module')]:
+            assert inv[key]==([] if scope not in (key,'both') else ui('list',source=src,scene='daily',mode='pro'))
+        assert inv['loaded']==ui('load',file=args['file'],source='module' if scope=='mod' else 'config',mode='pro')
+        assert 'loaded' not in ui('inventory',where=scope,scene='daily',mode='pro')
+    ui('inventory',fail=True,mode='cool',where='both',scene='daily')
+    ui('openEditor',fail=True,mode='cool')
+    print('OK: merged inventory, editor read, stale mode')
+    original=files(sysdir)
+    ui('save',fail=True,rawText='',expectedText='stale',where='sys',**args)
+    ui('load',fail=True,file='../x.conf',source='config')
+    ui('apply',fail=True,selected='invalid')
+    assert original==files(sysdir)
+    lockfile=mod/'thermal_lock'
+    lockfile.write_text('bad')
+    ui('status',fail=True)
+    ui('apply',fail=True,selected='cool')
+    assert original==files(sysdir)
+    lockfile.write_text('0')
+    attr=root/'chattr'
+    normal=attr.read_text()
+    attr.write_text('#!/bin/sh\nexit 1\n')
+    ui('apply',fail=True,selected='cool')
+    assert files(sysdir)==original and ui('status')['mode']=='pro'
+    attr.write_text(normal)
+    ui('lock',enabled=True)
+    assert ui('status')['locked']
+    attr.write_text('#!/bin/sh\necho "$1" >> attrs\n[ "$1" = +i ]\n')
+    ui('apply',fail=True,selected='cool')
+    assert files(sysdir)==original and (root/'attrs').read_text().splitlines()[-2:]==['-i','+i']
+    attr.write_text(normal)
+    print('OK: malformed lock setting, unlock failure, lock restoration')
+    freq=dict(mode='pro',file=args['file'],scene='daily',where='both',conf={'cpu0':[dict(trig='40000',clr='37000',target='1200000')]})
+    r=ui('frequency',**freq)
+    assert r['sys']==r['mod']==1 and r['hit']==2,r
+    pid=(root/'pid').read_text()
+    r=ui('frequency',**freq)
+    assert r['sys']==r['mod']==0 and (root/'pid').read_text()==pid
+    assert (root/'attrs').read_text().splitlines()[-1]=='+i'
+    ui('lock',enabled=False)
+    assert not ui('status')['locked']
+    for op,src,target in [('dec',fixture/'pro',root/'plain'),('enc',fixture/'pro',root/'copy')]:
+        assert ui('batch',op=op,src='ext',extDir=str(src),out=str(target))['ok']
+    assert files(root/'copy')==files(fixture/'pro')
+    ui('batch',fail=True,op='dec',src='ext',extDir=str(root/'copy'),out=str(root/'copy'))
+    assert ui('status')['mode']=='pro'
+    print('OK: unrelated files, stale source, invalid inputs, dual writes, idempotence, relock, batch')

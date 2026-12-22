@@ -1,0 +1,204 @@
+package com.eclipse.thermal
+
+import android.app.Application
+import android.os.Build
+import androidx.compose.runtime.*
+import androidx.core.content.edit
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import org.json.JSONObject
+
+class Dashboard(app: Application) : AndroidViewModel(app) {
+    val api = Api(app)
+    var marketName by mutableStateOf("${Build.BRAND} · ${Build.DEVICE.uppercase()}")
+
+    var osVersion by mutableStateOf(Build.VERSION.INCREMENTAL)
+        private set
+
+    private fun property(key: String): String? =
+        runCatching {
+                val proc = ProcessBuilder("/system/bin/getprop", key).start()
+                val text = proc.inputStream.bufferedReader().use { it.readText().trim() }
+                text.takeIf { proc.waitFor() == 0 && it.isNotBlank() }
+            }
+            .getOrNull()
+
+    init {
+        viewModelScope.launch {
+            val (name, version) =
+                withContext(Dispatchers.IO) {
+                    val market =
+                        listOf("ro.product.odm.marketname", "ro.product.marketname")
+                            .firstNotNullOfOrNull { key ->
+                                property(key)?.takeUnless { it == Build.MODEL }
+                            }
+                    market to property("ro.mi.os.version.incremental")
+                }
+            if (name != null) marketName = name
+            if (version != null) osVersion = version
+        }
+    }
+
+    val prefs = app.getSharedPreferences("prefs", 0)
+    var miuix by mutableStateOf(prefs.getBoolean("miuix", true))
+        private set
+
+    var monet by mutableStateOf(Build.VERSION.SDK_INT >= 31 && prefs.getBoolean("monet", false))
+        private set
+
+    var accentHue by mutableIntStateOf(prefs.getInt("accentHue", -1).coerceIn(-1, 359))
+        private set
+
+    fun chooseAccent(hue: Int) {
+        if (hue !in -1..359 || hue == accentHue) return
+        accentHue = hue
+        prefs.edit { putInt("accentHue", hue) }
+    }
+
+    var floating by mutableStateOf(prefs.getBoolean("floating", true))
+        private set
+
+    var blurBar by mutableStateOf(glassAvailable && prefs.getBoolean("blurBar", false))
+        private set
+
+    var glass by mutableStateOf(floating && blurBar && prefs.getBoolean("glass", false))
+        private set
+
+    private fun persistDock() {
+        prefs.edit {
+            putBoolean("floating", floating)
+            putBoolean("blurBar", blurBar)
+            putBoolean("glass", glass)
+        }
+    }
+
+    fun useFloating(on: Boolean) {
+        floating = on
+        if (!on) glass = false
+        persistDock()
+    }
+
+    fun setBlur(on: Boolean) {
+        blurBar = on && glassAvailable
+        if (!blurBar) glass = false
+        persistDock()
+    }
+
+    fun useGlass(on: Boolean) {
+        glass = on && glassAvailable
+        if (glass) {
+            floating = true
+            blurBar = true
+        }
+        persistDock()
+    }
+
+    fun setDesign(mi: Boolean) {
+        miuix = mi
+        prefs.edit { putBoolean("miuix", mi) }
+    }
+
+    fun useMonet(on: Boolean) {
+        monet = on && Build.VERSION.SDK_INT >= 31
+        prefs.edit { putBoolean("monet", monet) }
+    }
+
+    var boot by mutableStateOf(prefs.getBoolean("boot", false))
+    var mode by mutableStateOf("none")
+    var service by mutableStateOf("未检测")
+    var linked by mutableStateOf(false)
+    var conflict by mutableStateOf(false)
+    var ready by mutableStateOf(false)
+    var needsRestore by mutableStateOf(false)
+        private set
+
+    var locked by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+    var edited by mutableStateOf(false)
+    var message by mutableStateOf("")
+    var report by mutableStateOf(emptyList<String>())
+
+    init {
+        connect()
+    }
+
+    fun work(task: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                task()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "操作失败"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    suspend fun refresh() {
+        val info = api.inspect()
+        service = info.service
+        conflict = info.conflict
+        acceptStatus(info.status)
+    }
+
+    private fun acceptStatus(data: JSONObject) {
+        ready = data.getBoolean("ready")
+        locked = data.getBoolean("locked")
+        needsRestore = data.getBoolean("needsRestore")
+        mode = data.getString("mode")
+        api.mode = mode
+        edited = data.optBoolean("edited") && ready
+        linked = true
+    }
+
+    fun connect() = work {
+        try {
+            refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            linked = false
+            message = "连接失败：${e.message}"
+        }
+    }
+
+    private val gate = ModeGate()
+    var switchingTo by mutableStateOf<String?>(null)
+        private set
+
+    fun apply(id: String) {
+        if (!linked || conflict || busy || id !in modeNames || !gate.begin(id, mode, needsRestore))
+            return
+        switchingTo = id
+        message = ""
+        work {
+            try {
+                if (!ready && id != "official") {
+                    api.prepare()
+                    ready = true
+                }
+                val status =
+                    api.call("apply", JSONObject().put("selected", id).put("withStatus", true))
+                        as JSONObject
+                check(status.getString("mode") == id) { "模式标识与请求不符，请检查系统配置" }
+                service = status.optString("service")
+                acceptStatus(status)
+                check(service == "running") { "已写入，但服务未确认运行，请刷新检查" }
+                message = if (id == "official") "已恢复官方温控并解除锁定" else "已切换至 ${modeNames[id]}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                runCatching { refresh() }.onFailure { linked = false }
+                throw e
+            } finally {
+                switchingTo = null
+                gate.finish()
+            }
+        }
+    }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "eclipse"
+version = "1.1.0"
+edition = "2021"
+description = "小米温控管理核心"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "eclipse"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

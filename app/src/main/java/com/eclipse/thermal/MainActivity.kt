@@ -1,0 +1,388 @@
+@file:OptIn(
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
+
+package com.eclipse.thermal
+
+import android.os.*
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.withTimeoutOrNull
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.SnackbarDuration as MiDuration
+import top.yukonga.miuix.kmp.basic.SnackbarHost as MiSnackHost
+import top.yukonga.miuix.kmp.basic.SnackbarHostState as MiSnackState
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+
+internal val modes =
+    listOf(
+        "cool" to "夏日限定",
+        "pro" to "深度定制",
+        "extreme" to "极致性能",
+        "danger" to "丧心病狂",
+        "official" to "官方温控",
+    )
+internal val modeNames = modes.toMap()
+internal val customModes = modes.filterNot { it.first == "official" }
+internal val titles = listOf("温控", "性能", "编辑", "工具")
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val vm: Dashboard = viewModel()
+            EclipseTheme(vm) { App(vm) }
+        }
+    }
+}
+
+@Composable
+internal fun Mark(i: Int) {
+    val c = LocalContentColor.current
+    Canvas(Modifier.size(24.dp)) {
+        val u = size.width / 24
+        val stroke = Stroke(2 * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun line(x: Int, y: Int, a: Int, b: Int) =
+            drawLine(c, Offset(x * u, y * u), Offset(a * u, b * u), 2 * u, StrokeCap.Round)
+        when (i) {
+            0 -> {
+                drawCircle(c, 9 * u, style = stroke)
+                drawCircle(c, 4 * u)
+            }
+            1 -> {
+                line(5, 19, 5, 13)
+                line(12, 19, 12, 4)
+                line(19, 19, 19, 9)
+            }
+            2 -> {
+                line(5, 16, 16, 5)
+                line(16, 5, 19, 8)
+                line(19, 8, 8, 19)
+                line(8, 19, 4, 20)
+                line(4, 20, 5, 16)
+            }
+            else -> {
+                for (k in 0..2) {
+                    val y = 5 + k * 7
+                    val x = if (k == 1) 8 else 16
+                    line(3, y, x - 3, y)
+                    line(x + 3, y, 21, y)
+                    drawCircle(c, 2.5f * u, Offset(x * u, y * u), style = stroke)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun App(vm: Dashboard) {
+    val mi = LocalMi.current
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    var theme by rememberSaveable { mutableStateOf(false) }
+    val h = LocalHapticFeedback.current
+
+    var dirty by remember { mutableStateOf(false) }
+    val perfActions = remember { PerformanceActions() }
+    val editActions = remember { TextActions() }
+    var pendingPage by remember { mutableIntStateOf(-1) }
+    val focus = LocalFocusManager.current
+    val typing = WindowInsets.isImeVisible
+    val pageTitles = remember { listOf("定制温控", "性能调节", "配置编辑", "工具与设置") }
+    fun go(next: Int) {
+        if (next == page || vm.switchingTo != null) return
+        focus.clearFocus()
+        if (dirty) pendingPage = next
+        else {
+            page = next
+        }
+    }
+    BackHandler(page != 0 || theme) { if (theme) theme = false else go(0) }
+    if (pendingPage >= 0)
+        AppDialog(
+            onDismissRequest = { pendingPage = -1 },
+            title = { Text("放弃未保存的修改？") },
+            text = { Text("切换页面会丢失当前草稿。你可以先预览并保存。") },
+            confirmButton = {
+                DialogCancel(
+                    onClick = {
+                        dirty = false
+                        page = pendingPage
+                        pendingPage = -1
+                    }
+                ) {
+                    Text("放弃并离开")
+                }
+            },
+            dismissButton = { DialogConfirm(onClick = { pendingPage = -1 }) { Text("继续编辑") } },
+        )
+    val behavior = if (mi && !theme && page != 2) key(page) { MiuixScrollBehavior() } else null
+    val dockVisible = !theme && !typing && !(page == 2 && editActions.full)
+    val overlay = dockVisible && (vm.floating || vm.blurBar)
+    val backdrop =
+        if (overlay && vm.blurBar && glassAvailable)
+            rememberLayerBackdrop(backgroundColor = MaterialTheme.colorScheme.surface)
+        else null
+    val reserve =
+        when {
+            !overlay -> 0.dp
+            vm.floating -> 64.dp + dockGap() + 10.dp
+            else -> 68.dp
+        }
+    AppScaffold(
+        snackbarHost = { AppNotice(vm, mi, Modifier.padding(bottom = reserve)) },
+        bottomBar = {
+            if (dockVisible && !overlay)
+                if (mi)
+                    MiNavigation(page, titles) {
+                        h.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        go(it)
+                    }
+                else
+                    NavigationBar {
+                        titles.forEachIndexed { i, t ->
+                            NavigationBarItem(
+                                selected = i == page,
+                                onClick = {
+                                    h.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    go(i)
+                                },
+                                icon = { Mark(i) },
+                                label = { Text(t) },
+                            )
+                        }
+                    }
+        },
+    ) { insets ->
+        Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
+            CompositionLocalProvider(LocalDockSpace provides reserve) {
+                Column(
+                    Modifier.fillMaxSize()
+                        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                ) {
+                    val save =
+                        when (page) {
+                            1 -> perfActions.preview
+                            2 -> editActions.save
+                            else -> null
+                        }
+                    val undo =
+                        when (page) {
+                            1 -> perfActions.undo
+                            2 -> editActions.undo
+                            else -> null
+                        }
+                    val reload: () -> Unit = {
+                        if (page == 2 && editActions.reload != null) editActions.reload?.invoke()
+                        else vm.connect()
+                    }
+                    if (!theme && !(page == 2 && editActions.full) && (!typing || page !in 1..2))
+                        if (mi) MiHeader(behavior, pageTitles[page], !vm.busy, undo, save, reload)
+                        else
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .padding(
+                                        start = 22.dp,
+                                        end = 13.dp,
+                                        top = 12.dp,
+                                        bottom = 8.dp,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "ECLIPSE  /  ${Build.DEVICE.uppercase()}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        letterSpacing = 2.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    AnimatedContent(
+                                        page,
+                                        label = "title",
+                                        transitionSpec = {
+                                            (fadeIn(tween(145, 30)) +
+                                                slideInVertically(tween(180)) {
+                                                    it / 6
+                                                }) togetherWith
+                                                (fadeOut(tween(90)) +
+                                                    slideOutVertically(tween(115)) { -it / 7 })
+                                        },
+                                    ) { tab ->
+                                        Text(
+                                            pageTitles[tab],
+                                            fontSize = 32.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                                if (undo != null)
+                                    TextButton(onClick = undo, enabled = !vm.busy) { Text("撤销") }
+                                if (save != null) ActionButton("保存", !vm.busy, click = save)
+                                else
+                                    ActionButton(
+                                        when {
+                                            vm.linked -> "刷新"
+                                            vm.busy -> "连接中…"
+                                            else -> "重试 Root"
+                                        },
+                                        !vm.busy && !dirty,
+                                        primary = false,
+                                        click = reload,
+                                    )
+                            }
+                    if (!theme)
+                        Box(Modifier.fillMaxWidth().height(3.dp)) {
+                            if (vm.busy) {
+                                if (mi)
+                                    top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
+                                        Modifier.fillMaxWidth()
+                                    )
+                                else LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
+                        }
+                    AnimatedContent(
+                        if (theme) 4 else page,
+                        modifier =
+                            Modifier.weight(1f)
+                                .fillMaxWidth()
+                                .clipToBounds()
+                                .then(
+                                    if (behavior != null)
+                                        Modifier.nestedScroll(behavior.nestedScrollConnection)
+                                    else Modifier
+                                ),
+                        label = "pages",
+                        transitionSpec = {
+                            val side = if (targetState > initialState) 1 else -1
+                            val detail = targetState == 4 || initialState == 4
+                            val duration = if (detail) 235 else 170
+                            val entry =
+                                slideInHorizontally(
+                                    tween(duration, easing = LinearOutSlowInEasing)
+                                ) {
+                                    side * it / if (detail) 7 else 22
+                                } + fadeIn(tween(if (detail) 155 else 120))
+                            val exit = fadeOut(tween(if (detail) 110 else 75))
+                            (entry togetherWith exit) using null
+                        },
+                    ) { i ->
+                        when {
+                            i == 0 -> Home(vm)
+                            vm.switchingTo != null ->
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("正在切换温控…")
+                                }
+                            i == 3 ->
+                                Tools(vm) {
+                                    focus.clearFocus()
+                                    theme = true
+                                }
+                            i == 4 -> ThemePage(vm) { theme = false }
+                            !vm.linked && vm.busy ->
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("正在读取设备配置…")
+                                }
+                            !vm.linked && i == 1 -> PerformanceNotice(null) { vm.connect() }
+                            !vm.linked ->
+                                Column(Modifier.padding(18.dp)) {
+                                    Block {
+                                        Text("请在 KernelSU 中授权「定制温控」后重试")
+                                        Button(onClick = { vm.connect() }, enabled = !vm.busy) {
+                                            Text("重试连接")
+                                        }
+                                    }
+                                }
+                            i == 1 ->
+                                Performance(vm.mode, vm.api, perfActions, openHome = { go(0) }) {
+                                    if (page == 1) dirty = it
+                                }
+                            i == 2 && vm.mode == "official" -> OfficialEditor { go(0) }
+                            i == 2 ->
+                                Editor(vm.mode, vm.api, editActions) { if (page == 2) dirty = it }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+            if (overlay)
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Dock(vm, backdrop, page, titles) {
+                        h.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        go(it)
+                    }
+                }
+        }
+    }
+}
+
+@Composable
+internal fun Reveal(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter =
+            expandVertically(
+                tween(180, easing = LinearOutSlowInEasing),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(130)),
+        exit = shrinkVertically(tween(135), shrinkTowards = Alignment.Top) + fadeOut(tween(85)),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun AppNotice(vm: Dashboard, mi: Boolean, modifier: Modifier) {
+    val text = vm.message
+    val duration = if (text.startsWith("已切换至")) 1250L else if (text.length <= 12) 1600L else 2800L
+    if (mi) {
+        val host = remember { MiSnackState() }
+        MiSnackHost(host, modifier)
+        LaunchedEffect(text) {
+            host.newestSnackbarData()?.dismiss()
+            if (text.isNotEmpty()) {
+                host.showSnackbar(text, duration = MiDuration.Custom(duration))
+                if (vm.message == text) vm.message = ""
+            }
+        }
+    } else {
+        val host = remember { SnackbarHostState() }
+        val access = LocalAccessibilityManager.current
+        SnackbarHost(host, modifier)
+        LaunchedEffect(text) {
+            if (text.isNotEmpty()) {
+                val timeout =
+                    access?.calculateRecommendedTimeoutMillis(duration, containsText = true)
+                        ?: duration
+                withTimeoutOrNull(timeout) {
+                    host.showSnackbar(text, duration = SnackbarDuration.Indefinite)
+                }
+                if (vm.message == text) vm.message = ""
+            }
+        }
+    }
+}

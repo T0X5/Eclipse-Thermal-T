@@ -1,0 +1,418 @@
+use crate::storage::{self, valid};
+use crate::{aes, apply, editor, frequency, list_conf_files, rules::MODES};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+type Res<T> = Result<T, String>;
+fn err(e: std::io::Error) -> String {
+    e.to_string()
+}
+fn s<'a>(q: &'a Value, k: &str) -> &'a str {
+    q[k].as_str().unwrap_or_default()
+}
+fn read(p: &Path) -> Res<Vec<u8>> {
+    fs::read(p).map_err(|e| format!("{}: {e}", p.display()))
+}
+struct Context {
+    root: PathBuf,
+    sys: PathBuf,
+    device: String,
+    mode: String,
+}
+impl Context {
+    fn new() -> Res<Self> {
+        Ok(Self {
+            root: std::env::var_os("ECLIPSE_DATA_DIR")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .ok_or("应用数据目录不可用")?,
+            sys: apply::config_dir().into(),
+            device: crate::device(),
+            mode: apply::current_mode().unwrap_or_default(),
+        })
+    }
+    fn template(&self) -> Res<PathBuf> {
+        if !MODES.contains(&self.mode.as_str()) || self.device.is_empty() {
+            return Err("没有可用的本地模板".into());
+        }
+        Ok(self.root.join(&self.device).join(&self.mode))
+    }
+    fn source(&self, q: &Value) -> Res<PathBuf> {
+        match s(q, "source") {
+            "module" => self.template(),
+            "config" => Ok(self.sys.clone()),
+            _ => Err("来源无效".into()),
+        }
+    }
+    fn status(&self) -> Res<Value> {
+        let locked = storage::preference(&self.root)?.unwrap_or(false);
+        let ready = self
+            .root
+            .join(&self.device)
+            .join("pro/thermal-normal.conf")
+            .is_file();
+        let files: Vec<_> = list_conf_files(&self.sys)
+            .into_iter()
+            .filter(|n| crate::text::is_thermal_conf(n))
+            .collect();
+        let mode = if files.is_empty() {
+            "official"
+        } else if self.mode == "official" || MODES.contains(&self.mode.as_str()) {
+            &self.mode
+        } else {
+            "none"
+        };
+        let edited = MODES.contains(&mode)
+            && !self.template().is_ok_and(|p| {
+                list_conf_files(&p) == files
+                    && files.iter().all(|f| {
+                        fs::read(p.join(f))
+                            .is_ok_and(|a| fs::read(self.sys.join(f)).is_ok_and(|b| a == b))
+                    })
+            });
+        Ok(
+            json!({"needsRestore":locked || self.sys.read_dir().map_err(err)?.next().is_some(),"locked":locked,"ready":ready,"device":self.device,"mode":mode,"edited":edited}),
+        )
+    }
+    fn lock(&self, change: Option<bool>) -> Res<Value> {
+        let pref = self.root.join("thermal_lock");
+        let saved = storage::preference(&self.root)?;
+        let prior = if let Some(value) = saved {
+            value
+        } else if change.is_some() {
+            false
+        } else if let Some(file) = list_conf_files(&self.sys).first() {
+            let output = Command::new("lsattr")
+                .arg(self.sys.join(file))
+                .output()
+                .map_err(|e| format!("lsattr: {e}"))?;
+            if !output.status.success() {
+                return Err(format!("lsattr 失败：{}", output.status));
+            }
+            String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .next()
+                .ok_or("无法读取锁定状态")?
+                .contains('i')
+        } else {
+            false
+        };
+        let on = change.unwrap_or(prior);
+        if change.is_some() {
+            if let Err(e) = storage::protect(on) {
+                return storage::restore_lock(prior, Err(e));
+            }
+        } else if saved.is_some() {
+            return Ok(json!(on));
+        }
+        if let Err(e) = storage::replace(&pref, if on { b"1\n" } else { b"0\n" }, 0o600) {
+            if change.is_some() {
+                return storage::restore_lock(prior, Err(e));
+            }
+            return Err(e);
+        }
+        Ok(json!(on))
+    }
+    fn update(&self, q: &Value, freq: bool) -> Res<Value> {
+        let file = s(q, "file");
+        let scope = s(q, "where");
+        if !matches!(scope, "sys" | "mod" | "both") || (!freq && file.is_empty()) {
+            return Err("目标无效".into());
+        }
+        let plan = if freq {
+            Some(frequency::validate(q)?)
+        } else {
+            None
+        };
+        let template = match scope {
+            "sys" => None,
+            _ => Some(self.template()?),
+        };
+        let data = if freq {
+            None
+        } else {
+            let text = match q.get("rawText") {
+                Some(Value::String(text))
+                    if text.is_empty() || aes::is_conf_text(text.as_bytes()) =>
+                {
+                    text.clone()
+                }
+                Some(_) => {
+                    return Err("请检查区域标题、换行和字符，仅支持原配置的 ASCII 文本".into())
+                }
+                None => editor::serialize(&q["doc"])?,
+            };
+            let src = self.source(q)?;
+            let original = read(&src.join(file))?;
+            let (before, idx) = aes::decrypt_auto(&original).ok_or("源配置不可读，已取消保存")?;
+            if let Some(expected) = q["expectedText"].as_str() {
+                if before != expected.as_bytes() {
+                    return Err("源配置已变更，请重新读取后再保存".into());
+                }
+            }
+            Some(aes::encrypt(text.as_bytes(), idx))
+        };
+        let mut result = json!({"sys":null,"mod":null,"hit":0});
+        let mut hit = 0;
+        for (key, dir) in [
+            ("sys", (scope != "mod").then_some(&self.sys)),
+            ("mod", template.as_ref()),
+        ] {
+            let Some(dir) = dir else { continue };
+            let sys = key == "sys";
+            if !sys && !freq {
+                fs::create_dir_all(dir).map_err(err)?;
+            }
+            let mut write = || -> Res<usize> {
+                let mut written = Vec::new();
+                let mut store = |path: PathBuf, bytes: &[u8]| -> Res<()> {
+                    storage::replace(&path, bytes, if sys { 0o771 } else { 0o644 })?;
+                    written.push(path);
+                    Ok(())
+                };
+                if let Some(bytes) = &data {
+                    store(dir.join(file), bytes)?;
+                } else if let Some(rules) = &plan {
+                    for name in list_conf_files(dir) {
+                        if !valid(&name)
+                            || !crate::text::is_thermal_conf(&name)
+                            || if file.is_empty() {
+                                !frequency::matches_scene(&name, s(q, "scene"))
+                            } else {
+                                name != file
+                            }
+                        {
+                            continue;
+                        }
+                        let path = dir.join(name);
+                        let Some((plain, idx)) = aes::decrypt_auto(&read(&path)?) else {
+                            continue;
+                        };
+                        let (next, found) =
+                            frequency::rewrite_rules(&String::from_utf8_lossy(&plain), rules);
+                        hit += usize::from(found);
+                        if plain != next.as_bytes() {
+                            store(path, &aes::encrypt(next.as_bytes(), idx))?;
+                        }
+                    }
+                }
+                storage::command("chown", &["root:system"], &written)?;
+                if sys {
+                    storage::command("restorecon", &["-F"], &written)?;
+                }
+                Ok(written.len())
+            };
+            let count = if sys {
+                storage::with_unlocked(&self.root, write)?
+            } else {
+                write()?
+            };
+            result[key] = json!(count);
+        }
+        if freq && result["sys"].as_u64().unwrap_or_default() > 0 && !apply::restart_thermald() {
+            return Err("配置已写入，未确认温控服务完成重启，请刷新检查".into());
+        }
+        result["hit"] = json!(hit);
+        Ok(result)
+    }
+    fn batch(&self, q: &Value) -> Res<Value> {
+        let dst = PathBuf::from(s(q, "out"));
+        let src = match s(q, "src") {
+            "sys" => self.sys.clone(),
+            "mod" => self.template()?,
+            "ext" => PathBuf::from(s(q, "extDir")),
+            _ => return Err("来源无效".into()),
+        };
+        if !src.is_absolute() || !dst.is_absolute() {
+            return Err("目录必须是绝对路径".into());
+        }
+        if s(q, "src") == "ext"
+            && src.is_dir()
+            && dst.is_dir()
+            && src.canonicalize().map_err(err)? == dst.canonicalize().map_err(err)?
+        {
+            return Err("输入目录与输出目录不能相同".into());
+        }
+        let mut logs = Vec::new();
+        let mut ok = true;
+        let mut run = |cmd: &str, input: &Path, out: &Path, m: Option<&str>| -> Res<()> {
+            let mut c = Command::new(std::env::current_exe().map_err(err)?);
+            c.arg(cmd).arg(input).arg(out);
+            if let Some(mode) = m {
+                c.arg(mode);
+            }
+            let r = c.output().map_err(err)?;
+            ok &= r.status.success();
+            for stream in [r.stdout, r.stderr] {
+                logs.extend(String::from_utf8_lossy(&stream).lines().map(str::to_owned));
+            }
+            Ok(())
+        };
+        match s(q, "op") {
+            "enc" => run("encdir", &src, &dst, None)?,
+            "dec" if s(q, "src") == "mod" => {
+                for mode in MODES {
+                    let p = self.root.join(&self.device).join(mode);
+                    if p.is_dir() {
+                        run("decdir", &p, &dst.join(mode), None)?
+                    }
+                }
+            }
+            "dec" => {
+                run("decdir", &src, &dst, None)?;
+                for mode in MODES {
+                    if [mode, "all"].contains(&s(q, "remode")) {
+                        run("remode", &src, &dst.join(mode), Some(mode))?
+                    }
+                }
+            }
+            _ => return Err("操作无效".into()),
+        }
+        if logs.is_empty() {
+            return Err("没有可处理的配置模板".into());
+        }
+        Ok(json!({"lines":logs,"ok":ok}))
+    }
+    fn files(dir: &Path, scene: &str) -> Vec<String> {
+        let mut names = list_conf_files(dir);
+        names.retain(|f| {
+            valid(f) && crate::text::is_thermal_conf(f) && frequency::matches_scene(f, scene)
+        });
+        names
+    }
+    fn handle(&self, q: &Value) -> Res<Value> {
+        let file = s(q, "file");
+        if !file.is_empty() && (!valid(file) || !crate::text::is_thermal_conf(file)) {
+            return Err("文件名无效".into());
+        }
+        let op = s(q, "action");
+        if matches!(
+            op,
+            "save" | "frequency" | "load" | "list" | "batch" | "inventory" | "openEditor"
+        ) && (MODES.contains(&s(q, "mode"))
+            || (matches!(op, "save" | "frequency") && !s(q, "mode").is_empty()))
+            && self.mode != s(q, "mode")
+        {
+            return Err("模式已更改，请刷新".into());
+        }
+        match op {
+            "status" => self.status(),
+            "hardware" => Ok(frequency::hardware()),
+            "lock" => self.lock(q["enabled"].as_bool()),
+            "apply" => {
+                let mode = s(q, "selected");
+                apply::apply(&self.root, &self.device, mode)?;
+                if q["withStatus"].as_bool() == Some(true) {
+                    let next = Self {
+                        root: self.root.clone(),
+                        sys: self.sys.clone(),
+                        device: self.device.clone(),
+                        mode: apply::current_mode().unwrap_or_default(),
+                    };
+                    if next.mode != mode {
+                        return Err("模式标识不匹配，请刷新检查".into());
+                    }
+                    let mut result = next.status()?;
+                    let service = Command::new("getprop")
+                        .arg("init.svc.mi_thermald")
+                        .output()
+                        .map_err(err)?;
+                    result["service"] = json!(String::from_utf8_lossy(&service.stdout).trim());
+                    return Ok(result);
+                }
+                Ok(json!(apply::current_mode()))
+            }
+            "list" => Ok(json!(Self::files(&self.source(q)?, s(q, "scene")))),
+            "openEditor" => {
+                let files = Self::files(&self.sys, "all");
+                let Some(first) = files
+                    .iter()
+                    .find(|n| n.as_str() == "thermal-normal.conf")
+                    .or_else(|| files.first())
+                else {
+                    return Ok(json!({}));
+                };
+                let mut result=self.handle(&json!({"action":"load","file":first,"source":"config","raw":true,"mode":self.mode}))?;
+                result["file"] = json!(first);
+                Ok(result)
+            }
+            "inventory" => {
+                let scope = s(q, "where");
+                if !matches!(scope, "both" | "sys" | "mod") {
+                    return Err("目标无效".into());
+                }
+                let scene = s(q, "scene");
+                let sys = if scope != "mod" {
+                    Self::files(&self.sys, scene)
+                } else {
+                    vec![]
+                };
+                let module = if scope != "sys" {
+                    Self::files(&self.template()?, scene)
+                } else {
+                    vec![]
+                };
+                let source = if sys.iter().any(|n| n == file) {
+                    Some("config")
+                } else if module.iter().any(|n| n == file) {
+                    Some("module")
+                } else {
+                    None
+                };
+                let mut result = json!({"sys":sys,"mod":module});
+                if let Some(src) = source {
+                    result["loaded"] = self.handle(
+                        &json!({"action":"load","source":src,"file":file,"mode":self.mode}),
+                    )?;
+                }
+                Ok(result)
+            }
+            "load" if !file.is_empty() => {
+                let bytes = read(&self.source(q)?.join(file))?;
+                let plain = aes::decrypt_auto(&bytes);
+                if q["raw"].as_bool() == Some(true) {
+                    let (contents, _) = plain.ok_or("配置不可读，已阻止覆盖")?;
+                    return Ok(
+                        json!({"rawText":String::from_utf8(contents).map_err(|_|"文本编码无效")?}),
+                    );
+                }
+                let placeholder = plain.as_ref().is_none_or(|(v, _)| v.is_empty());
+                let text = plain.map(|(v, _)| v).unwrap_or_default();
+                Ok(
+                    json!({"placeholder":placeholder,"doc":editor::parse(&String::from_utf8_lossy(&text))}),
+                )
+            }
+            "save" | "frequency" => self.update(q, op == "frequency"),
+            "batch" => self.batch(q),
+            _ => Err("请求无效".into()),
+        }
+    }
+}
+pub fn cli() -> i32 {
+    let result = serde_json::from_reader(std::io::stdin().lock())
+        .map_err(|e| e.to_string())
+        .and_then(|q: Value| Context::new()?.handle(&q));
+    match result {
+        Ok(v) => {
+            println!("{}", json!({"data":v}));
+            0
+        }
+        Err(e) => {
+            println!("{}", json!({"error":e}));
+            1
+        }
+    }
+}
+pub fn boot() -> Result<(), String> {
+    let c = Context::new()?;
+    if c.sys.is_dir()
+        && MODES.contains(&c.mode.as_str())
+        && (!c.sys.join("thermal-normal.conf").is_file() || list_conf_files(&c.sys).len() < 10)
+    {
+        apply::apply(&c.root, &c.device, &c.mode)?
+    }
+    Ok(())
+}
