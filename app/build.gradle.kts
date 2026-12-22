@@ -4,27 +4,48 @@ plugins {
 }
 
 val coreDir = rootProject.layout.projectDirectory.dir("core")
-val coreVersion = providers.fileContents(coreDir.file("Cargo.toml")).asText.get()
-    .lineSequence().first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
+val coreVersion =
+    providers
+        .fileContents(coreDir.file("Cargo.toml"))
+        .asText
+        .get()
+        .lineSequence()
+        .first { it.startsWith("version = ") }
+        .substringAfter('"')
+        .substringBefore('"')
 val nativeTarget = "aarch64-unknown-linux-musl"
 val nativeDir = layout.buildDirectory.dir("generated/eclipse/jniLibs")
-val compileCore = tasks.register<Exec>("compileCore") {
-    workingDir(coreDir)
-    val cargo = providers.environmentVariable("CARGO").orNull ?: "cargo"
-    commandLine(cargo, "build", "--locked", "--release", "--target", nativeTarget, "--target-dir", "target")
-    if (gradle.startParameter.isOffline) args("--offline")
-}
-val stageCore = tasks.register<Sync>("stageCore") {
-    dependsOn(compileCore)
-    from(coreDir.file("target/$nativeTarget/release/eclipse")) {
-        into("arm64-v8a")
-        rename { "libeclipse.so" }
+val compileCore =
+    tasks.register<Exec>("compileCore") {
+        workingDir(coreDir)
+        val cargo = providers.environmentVariable("CARGO").orNull ?: "cargo"
+        commandLine(
+            cargo,
+            "build",
+            "--locked",
+            "--release",
+            "--target",
+            nativeTarget,
+            "--target-dir",
+            "target",
+        )
+        if (gradle.startParameter.isOffline) args("--offline")
     }
-    into(nativeDir)
-}
+val stageCore =
+    tasks.register<Sync>("stageCore") {
+        dependsOn(compileCore)
+        from(coreDir.file("target/$nativeTarget/release/eclipse")) {
+            into("arm64-v8a")
+            rename { "libeclipse.so" }
+        }
+        into(nativeDir)
+    }
+
 tasks.named("preBuild") { dependsOn(stageCore) }
+
 val localSigning = providers.gradleProperty("eclipseLocalSigning").orNull == "true"
 val releaseStore = providers.environmentVariable("ECLIPSE_KEYSTORE").orNull
+
 require(!localSigning || releaseStore == null) { "请选择一种签名方式" }
 
 android {
@@ -48,17 +69,18 @@ android {
         applicationId = "com.eclipse.thermal"
         minSdk = 29
         targetSdk = 37
-        versionCode = 261300
+        versionCode = 261301
         versionName = coreVersion
     }
 
     buildTypes {
         release {
-            signingConfig = when {
-                localSigning -> signingConfigs.getByName("debug")
-                releaseStore != null -> signingConfigs.getByName("publish")
-                else -> null
-            }
+            signingConfig =
+                when {
+                    localSigning -> signingConfigs.getByName("debug")
+                    releaseStore != null -> signingConfigs.getByName("publish")
+                    else -> null
+                }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -73,7 +95,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     packaging {
         jniLibs.useLegacyPackaging = true

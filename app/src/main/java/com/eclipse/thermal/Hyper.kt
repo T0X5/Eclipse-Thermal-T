@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -641,4 +642,29 @@ internal fun MiPerformanceNotice(mode: String?, onAction: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+internal fun AboutEntry(open: () -> Unit) {
+    val mi = LocalMi.current
+    val c = MaterialTheme.colorScheme
+    if (mi)
+        MiSection {
+            MiRow(
+                title = "关于",
+                summary = "定制温控 · ${BuildConfig.VERSION_NAME}",
+                onClick = open,
+                endActions = { MiNext() },
+            )
+        }
+    else
+        Surface(onClick = open, shape = RoundedCornerShape(28.dp), color = c.surfaceContainer) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("关于", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text("›", style = MaterialTheme.typography.titleLarge, color = c.onSurfaceVariant)
+            }
+        }
 }

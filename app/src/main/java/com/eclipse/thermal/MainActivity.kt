@@ -102,6 +102,7 @@ private fun App(vm: Dashboard) {
     val mi = LocalMi.current
     var page by rememberSaveable { mutableIntStateOf(0) }
     var theme by rememberSaveable { mutableStateOf(false) }
+    var about by rememberSaveable { mutableStateOf(false) }
     val h = LocalHapticFeedback.current
 
     var dirty by remember { mutableStateOf(false) }
@@ -119,7 +120,9 @@ private fun App(vm: Dashboard) {
             page = next
         }
     }
-    BackHandler(page != 0 || theme) { if (theme) theme = false else go(0) }
+    BackHandler(page != 0 || theme || about) {
+        if (about) about = false else if (theme) theme = false else go(0)
+    }
     if (pendingPage >= 0)
         AppDialog(
             onDismissRequest = { pendingPage = -1 },
@@ -138,8 +141,9 @@ private fun App(vm: Dashboard) {
             },
             dismissButton = { DialogConfirm(onClick = { pendingPage = -1 }) { Text("继续编辑") } },
         )
-    val behavior = if (mi && !theme && page != 2) key(page) { MiuixScrollBehavior() } else null
-    val dockVisible = !theme && !typing && !(page == 2 && editActions.full)
+    val behavior =
+        if (mi && !theme && !about && page != 2) key(page) { MiuixScrollBehavior() } else null
+    val dockVisible = !theme && !about && !typing && !(page == 2 && editActions.full)
     val overlay = dockVisible && (vm.floating || vm.blurBar)
     val backdrop =
         if (overlay && vm.blurBar && glassAvailable)
@@ -198,7 +202,12 @@ private fun App(vm: Dashboard) {
                         if (page == 2 && editActions.reload != null) editActions.reload?.invoke()
                         else vm.connect()
                     }
-                    if (!theme && !(page == 2 && editActions.full) && (!typing || page !in 1..2))
+                    if (
+                        !theme &&
+                            !about &&
+                            !(page == 2 && editActions.full) &&
+                            (!typing || page !in 1..2)
+                    )
                         if (mi) MiHeader(behavior, pageTitles[page], !vm.busy, undo, save, reload)
                         else
                             Row(
@@ -252,7 +261,7 @@ private fun App(vm: Dashboard) {
                                         click = reload,
                                     )
                             }
-                    if (!theme)
+                    if (!theme && !about)
                         Box(Modifier.fillMaxWidth().height(3.dp)) {
                             if (vm.busy) {
                                 if (mi)
@@ -263,7 +272,7 @@ private fun App(vm: Dashboard) {
                             }
                         }
                     AnimatedContent(
-                        if (theme) 4 else page,
+                        if (about) 5 else if (theme) 4 else page,
                         modifier =
                             Modifier.weight(1f)
                                 .fillMaxWidth()
@@ -276,7 +285,7 @@ private fun App(vm: Dashboard) {
                         label = "pages",
                         transitionSpec = {
                             val side = if (targetState > initialState) 1 else -1
-                            val detail = targetState == 4 || initialState == 4
+                            val detail = targetState >= 4 || initialState >= 4
                             val duration = if (detail) 235 else 170
                             val entry =
                                 slideInHorizontally(
@@ -295,11 +304,19 @@ private fun App(vm: Dashboard) {
                                     Text("正在切换温控…")
                                 }
                             i == 3 ->
-                                Tools(vm) {
-                                    focus.clearFocus()
-                                    theme = true
-                                }
+                                Tools(
+                                    vm,
+                                    openTheme = {
+                                        focus.clearFocus()
+                                        theme = true
+                                    },
+                                    openAbout = {
+                                        focus.clearFocus()
+                                        about = true
+                                    },
+                                )
                             i == 4 -> ThemePage(vm) { theme = false }
+                            i == 5 -> AboutPage { about = false }
                             !vm.linked && vm.busy ->
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text("正在读取设备配置…")

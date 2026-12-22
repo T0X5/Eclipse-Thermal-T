@@ -91,7 +91,7 @@ private fun sharedDirectory(value: String): String {
 }
 
 @Composable
-internal fun Tools(vm: Dashboard, openTheme: () -> Unit) {
+internal fun Tools(vm: Dashboard, openTheme: () -> Unit, openAbout: () -> Unit) {
     var src by rememberSaveable { mutableStateOf("sys") }
     var op by rememberSaveable { mutableStateOf("dec") }
     val extState = rememberTextFieldState()
@@ -111,6 +111,7 @@ internal fun Tools(vm: Dashboard, openTheme: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(if (mi) 12.dp else 14.dp),
     ) {
         ThemeEntry(vm, openTheme)
+        AboutEntry(openAbout)
         if (!vm.linked) {
             Block {
                 val hint = if (vm.busy) "正在连接 Root…" else "连接 Root 后可管理温控配置。"
