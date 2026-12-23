@@ -56,6 +56,16 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         prefs.edit { putInt("accentHue", hue) }
     }
 
+    var pageScale by
+        mutableIntStateOf(prefs.getInt("pageScale", 100).coerceIn(MIN_SCALE, MAX_SCALE))
+        private set
+
+    fun setScale(percent: Int) {
+        if (percent !in MIN_SCALE..MAX_SCALE || percent == pageScale) return
+        pageScale = percent
+        prefs.edit { putInt("pageScale", percent) }
+    }
+
     var themeMode by mutableIntStateOf(prefs.getInt("themeMode", 0).takeIf { it in 0..2 } ?: 0)
         private set
 

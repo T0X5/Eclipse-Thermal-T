@@ -271,13 +271,6 @@ internal fun Home(vm: Dashboard) {
                 else if (vm.linked && !vm.needsRestore) "已使用官方温控" else "恢复官方温控"
             )
         }
-        Text(
-            "恢复官方温控会自动解锁并清空系统配置目录",
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
     }
 }
 

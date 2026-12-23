@@ -388,13 +388,6 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
                 )
             }
         }
-        MiText(
-            "恢复官方温控会自动解锁并清空系统配置目录",
-            Modifier.fillMaxWidth(),
-            fontSize = 12.sp,
-            color = neutral,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 

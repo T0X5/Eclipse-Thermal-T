@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -545,6 +546,8 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
                         }
                     } else
                         key(generation) {
+                            val editorDensity = androidx.compose.ui.platform.LocalDensity.current
+                            val fontPx = with(editorDensity) { 13.sp.toPx() }
                             val titleColor = colors.primary.toArgb()
                             val keyColor = colors.tertiary.toArgb()
                             val ink = colors.onSurface.toArgb()
@@ -568,9 +571,9 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
                                                 android.view.inputmethod.EditorInfo
                                                     .IME_FLAG_NO_PERSONALIZED_LEARNING
                                         typeface = android.graphics.Typeface.MONOSPACE
-                                        textSize = 13f
+                                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fontPx)
                                         setLineSpacing(0f, 1.18f)
-                                        val px = resources.displayMetrics.density
+                                        val px = editorDensity.density
                                         setPadding(
                                             (14 * px).toInt(),
                                             ((if (miEditor) 5 else 12) * px).toInt(),
@@ -643,69 +646,77 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
     if (saving && doc != null) {
         var destination by
             remember(generation, template) { mutableStateOf(if (template) target else "sys") }
-        AppDialog(
-            onDismissRequest = { saving = false },
-            title = { Text("保存温控配置") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(doc.name)
-                    Pick("写入位置", targets, destination) { destination = it }
-                    Text(
-                        if (lines == 0) "将覆盖为空配置。" else "将覆盖目标中的同名文件，请确认温控参数和格式。",
-                        color = colors.error,
-                    )
-                }
-            },
-            confirmButton = {
-                DialogConfirm(
-                    onClick = {
-                        saving = false
-                        val view = editor ?: return@DialogConfirm
-                        val data = view.documentText()
-                        val dest = destination
-                        task {
-                            val result =
-                                api.call(
-                                    "save",
-                                    JSONObject()
-                                        .put("source", doc.source)
-                                        .put("file", doc.name)
-                                        .put("where", dest)
-                                        .put("rawText", data)
-                                        .put("expectedText", doc.text),
-                                ) as JSONObject
-                            check(
-                                (dest == "mod" || result.optInt("sys") == 1) &&
-                                    (dest == "sys" || result.optInt("mod") == 1)
-                            ) {
-                                "未确认所有目标已保存"
-                            }
-                            target = dest
-                            current =
-                                doc.copy(
-                                    text = data,
-                                    source =
-                                        when (dest) {
-                                            "sys" -> "config"
-                                            "mod" -> "module"
-                                            else -> doc.source
-                                        },
-                                )
-                            view.markSaved(data)
-                            android.widget.Toast.makeText(
-                                    context,
-                                    "已保存到${targets.toMap()[dest]}",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                )
-                                .show()
-                        }
-                    }
+        fun confirmSave() {
+            saving = false
+            val view = editor ?: return
+            val data = view.documentText()
+            val dest = destination
+            task {
+                val result =
+                    api.call(
+                        "save",
+                        JSONObject()
+                            .put("source", doc.source)
+                            .put("file", doc.name)
+                            .put("where", dest)
+                            .put("rawText", data)
+                            .put("expectedText", doc.text),
+                    ) as JSONObject
+                check(
+                    (dest == "mod" || result.optInt("sys") == 1) &&
+                        (dest == "sys" || result.optInt("mod") == 1)
                 ) {
-                    Text("确认保存")
+                    "未确认所有目标已保存"
                 }
-            },
-            dismissButton = { DialogCancel(onClick = { saving = false }) { Text("取消") } },
-        )
+                target = dest
+                current =
+                    doc.copy(
+                        text = data,
+                        source =
+                            when (dest) {
+                                "sys" -> "config"
+                                "mod" -> "module"
+                                else -> doc.source
+                            },
+                    )
+                view.markSaved(data)
+                android.widget.Toast.makeText(
+                        context,
+                        "已保存到${targets.toMap()[dest]}",
+                        android.widget.Toast.LENGTH_SHORT,
+                    )
+                    .show()
+            }
+        }
+        if (miEditor) {
+            MiSaveSheet(
+                filename = doc.name,
+                source = if (doc.source == "module") "本地模板" else "系统配置",
+                lines = lines,
+                targets = targets,
+                destination = destination,
+                onSelect = { destination = it },
+                onDismiss = { saving = false },
+                onSave = ::confirmSave,
+            )
+        } else {
+            AppDialog(
+                onDismissRequest = { saving = false },
+                title = { Text("保存温控配置") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(doc.name)
+                        Pick("写入位置", targets, destination) { destination = it }
+                        Text(
+                            if (lines == 0) "将覆盖为空配置。" else "将覆盖目标中的同名文件，请确认温控参数和格式。",
+                            color = colors.error,
+                        )
+                    }
+                },
+                confirmButton = { DialogConfirm(onClick = ::confirmSave) { Text("确认保存") } },
+                dismissButton = { DialogCancel(onClick = { saving = false }) { Text("取消") } },
+            )
+        }
     }
     warning?.let { msg ->
         AppDialog(

@@ -47,9 +47,19 @@ internal fun EclipseTheme(vm: Dashboard, content: @Composable () -> Unit) {
             2 -> true
             else -> isSystemInDarkTheme()
         }
+    val originalDensity = LocalDensity.current
+    val percent = vm.pageScale
+    val scaled =
+        remember(originalDensity, percent) {
+            Density(originalDensity.density * percent / 100f, originalDensity.fontScale)
+        }
     val localConfig =
-        remember(system, dark) {
+        remember(system, dark, percent) {
             Configuration(system).apply {
+                screenWidthDp = system.screenWidthDp * 100 / percent
+                screenHeightDp = system.screenHeightDp * 100 / percent
+                smallestScreenWidthDp = system.smallestScreenWidthDp * 100 / percent
+
                 uiMode =
                     (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
                         if (dark) Configuration.UI_MODE_NIGHT_YES
@@ -166,6 +176,7 @@ internal fun EclipseTheme(vm: Dashboard, content: @Composable () -> Unit) {
     ) {
         CompositionLocalProvider(
             LocalConfiguration provides localConfig,
+            LocalDensity provides scaled,
             LocalMi provides mi,
             LocalSystemAccent provides systemBase.primary,
         ) {
@@ -361,6 +372,7 @@ internal fun ThemeSettings(vm: Dashboard) {
                     }
                 }
                 ThemeModeRow(vm)
+                PageScaleSetting(vm)
                 EffectRow(ToolGlyph.Monet, "Monet 取色", note, vm.monet, available, vm::useMonet)
                 Reveal(vm.monet) { AccentPicker(vm, LocalSystemAccent.current) }
             }

@@ -354,6 +354,7 @@ private fun AboutContent(
                         )
                         ArrowPreference(title = "加入我们的 QQ 群聊", onClick = { context.openGroup() })
                     }
+                    AuthorCard(Modifier.padding(horizontal = 12.dp))
                     Spacer(
                         Modifier.height(
                             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +

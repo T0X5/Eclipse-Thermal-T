@@ -107,6 +107,7 @@ internal fun MaterialAbout(back: () -> Unit) {
                 ) {
                     LinkRow("在 GitHub 查看源码", true) { context.openProject() }
                     LinkRow("加入我们的 QQ 群聊", false) { context.openGroup() }
+                    AuthorCard()
                 }
             }
         }
