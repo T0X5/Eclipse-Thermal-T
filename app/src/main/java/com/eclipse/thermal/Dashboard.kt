@@ -179,7 +179,7 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         needsRestore = data.getBoolean("needsRestore")
         mode = data.getString("mode")
         api.mode = mode
-        edited = data.optBoolean("edited") && ready
+        edited = data.optBoolean("edited") && (ready || mode == "factory")
         linked = true
     }
 
@@ -205,7 +205,7 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         message = ""
         work {
             try {
-                if (!ready && id != "official") {
+                if (!ready && id != "official" && id != "factory") {
                     api.prepare(fillMissing = true)
                 }
                 val status =

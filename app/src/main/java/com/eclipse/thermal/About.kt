@@ -313,6 +313,9 @@ private fun AboutContent(
             )
         }
 
+        val minContentHeight =
+            (LocalConfiguration.current.screenHeightDp.dp - scrollPadding.calculateTopPadding())
+                .coerceAtLeast(0.dp)
         LazyColumn(
             state = lazyListState,
             modifier =
@@ -336,7 +339,7 @@ private fun AboutContent(
             item(key = "about") {
                 Column(
                     modifier =
-                        Modifier.fillParentMaxHeight()
+                        Modifier.heightIn(min = minContentHeight)
                             .padding(bottom = innerPadding.calculateBottomPadding() + 12.dp)
                 ) {
                     GlassCard(
@@ -348,13 +351,13 @@ private fun AboutContent(
                                     else colorScheme.surfaceContainer
                             ),
                     ) {
+                        AuthorRow()
                         ArrowPreference(
                             title = "在 GitHub 查看源码",
                             onClick = { context.openProject() },
                         )
                         ArrowPreference(title = "加入我们的 QQ 群聊", onClick = { context.openGroup() })
                     }
-                    AuthorCard(Modifier.padding(horizontal = 12.dp))
                     Spacer(
                         Modifier.height(
                             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +

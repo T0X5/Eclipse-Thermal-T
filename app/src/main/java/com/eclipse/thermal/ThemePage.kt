@@ -257,13 +257,16 @@ internal fun ThemePage(vm: Dashboard, back: () -> Unit) {
                     }
                 }
                 AdaptiveCard {
-                    EffectRow(
-                        ToolGlyph.BackGesture,
-                        "预测性返回手势",
-                        "启用对预测性返回手势的支持",
-                        vm.swipeBack,
-                        change = vm::useSwipeBack,
-                    )
+                    Column {
+                        EffectRow(
+                            ToolGlyph.BackGesture,
+                            "预测性返回手势",
+                            "启用对预测性返回手势的支持",
+                            vm.swipeBack,
+                            change = vm::useSwipeBack,
+                        )
+                        PageScaleSetting(vm)
+                    }
                 }
             }
         }

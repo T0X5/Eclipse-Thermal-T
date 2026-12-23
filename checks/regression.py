@@ -194,3 +194,23 @@ done
     ui('batch',fail=True,op='dec',src='ext',extDir=str(root/'copy'),out=str(root/'copy'))
     assert ui('status')['mode']=='pro'
     print('OK: unrelated files, stale source, invalid inputs, dual writes, idempotence, relock, batch')
+
+    factory=sysdir.parent/'factory'
+    factory.mkdir()
+    ui('apply',selected='factory',fail=True)
+    assert ui('status')['mode']=='pro'
+    (factory/'thermal-normal.conf').write_bytes(b'')
+    ui('apply',selected='factory',fail=True)
+    assert ui('status')['mode']=='pro'
+    (factory/'thermal-normal.conf').write_bytes(b'opaque-original')
+    (factory/'thermal-chg-only.conf').write_bytes(b'other-original')
+    (factory/'unrelated.conf').write_bytes(b'skip')
+    ui('lock',enabled=True)
+    result=ui('apply',selected='factory',withStatus=True)
+    assert result['mode']=='factory' and result['locked'] and not result['edited'] and result['needsRestore']
+    assert files(sysdir)==files(factory) and not (sysdir/'unrelated.conf').exists()
+    (sysdir/'thermal-normal.conf').write_bytes(b'edited')
+    assert ui('status')['edited'] and (factory/'thermal-normal.conf').read_bytes()==b'opaque-original'
+    ui('apply',selected='official',withStatus=True)
+    assert not list(sysdir.iterdir()) and not ui('status')['locked']
+    print('OK: factory missing/empty stops early, exact original copies, edited state and restore')

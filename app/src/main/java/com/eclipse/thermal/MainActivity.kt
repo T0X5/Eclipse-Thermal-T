@@ -47,7 +47,7 @@ internal val modes =
         "danger" to "丧心病狂",
         "official" to "官方温控",
     )
-internal val modeNames = modes.toMap()
+internal val modeNames = modes.toMap() + ("factory" to "官方模板")
 internal val customModes = modes.filterNot { it.first == "official" }
 internal val titles = listOf("温控", "性能", "编辑", "工具")
 

@@ -177,7 +177,15 @@ fn install_mode(
         storage::replace(&marker, format!("{mode}\n").as_bytes(), 0o771)?;
         written.push(marker);
         storage::command("chown", &["root:system"], &written)?;
-        storage::command("restorecon", &["-F"], &written)
+        storage::command("restorecon", &["-F"], &written)?;
+        if mode == "factory" {
+            for (name, data) in payloads {
+                if fs::read(config.join(name)).map_err(|e| e.to_string())? != *data {
+                    return Err(format!("原厂文件校验失败：{name}"));
+                }
+            }
+        }
+        Ok(())
     })();
     if let Err(reason) = result {
         let mut errors = Vec::new();
@@ -216,12 +224,24 @@ pub fn repair(data_root: &Path, device: &str, mode: &str) -> Result<(), String> 
     apply_inner(data_root, device, mode, false)
 }
 
+pub(crate) fn factory_dir() -> Result<std::path::PathBuf, String> {
+    let roots = if std::env::var_os("ECLIPSE_THERMAL").is_some() {
+        vec![Path::new(&thermal_dir()).join("factory")]
+    } else {
+        vec!["/odm/etc".into(), "/vendor/etc".into()]
+    };
+    roots
+        .into_iter()
+        .find(|p| p.join("thermal-normal.conf").is_file())
+        .ok_or_else(|| "找不到原厂温控文件".into())
+}
+
 fn apply_inner(data_root: &Path, device: &str, mode: &str, switching: bool) -> Result<(), String> {
     if mode != "official" && (device.is_empty() || device.starts_with('.') || device.contains('/'))
     {
         return Err("无效设备代号".into());
     }
-    if mode != "official" && !MODES.contains(&mode) {
+    if !matches!(mode, "official" | "factory") && !MODES.contains(&mode) {
         return Err("模式无效".into());
     }
     let cfg = config_dir();
@@ -233,12 +253,16 @@ fn apply_inner(data_root: &Path, device: &str, mode: &str, switching: bool) -> R
     if mode == "official" {
         restore_official(data_root, config)?;
     } else {
-        let src = data_root.join(device).join(mode);
+        let src = if mode == "factory" {
+            factory_dir()?
+        } else {
+            data_root.join(device).join(mode)
+        };
         let names = {
             if !src.is_dir() {
                 return Err(format!("缺少本地模式目录 {}", src.display()));
             }
-            if !src.join("thermal-normal.conf").exists() {
+            if !src.join("thermal-normal.conf").is_file() {
                 return Err(format!(
                     "模板不完整: {}/thermal-normal.conf 不存在",
                     src.display()
@@ -264,6 +288,9 @@ fn apply_inner(data_root: &Path, device: &str, mode: &str, switching: bool) -> R
         for name in &names {
             let data =
                 fs::read(src.join(name)).map_err(|e| format!("读取模板 {} 失败: {}", name, e))?;
+            if mode == "factory" && name == "thermal-normal.conf" && data.is_empty() {
+                return Err("原厂主配置为空，已取消写入".into());
+            }
             payloads.push((name.clone(), data));
         }
 

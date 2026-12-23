@@ -105,9 +105,14 @@ internal fun MaterialAbout(back: () -> Unit) {
                     Modifier.widthIn(max = 540.dp).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(26.dp, 26.dp, 6.dp, 6.dp),
+                        color = c.surfaceContainer,
+                    ) {
+                        AuthorRow()
+                    }
                     LinkRow("在 GitHub 查看源码", true) { context.openProject() }
                     LinkRow("加入我们的 QQ 群聊", false) { context.openGroup() }
-                    AuthorCard()
                 }
             }
         }
@@ -117,9 +122,12 @@ internal fun MaterialAbout(back: () -> Unit) {
 @Composable
 private fun LinkRow(title: String, code: Boolean, click: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val a = if (code) 26.dp else 6.dp
-    val b = if (code) 6.dp else 26.dp
-    Surface(onClick = click, shape = RoundedCornerShape(a, a, b, b), color = c.surfaceContainer) {
+    val bottom = if (code) 6.dp else 26.dp
+    Surface(
+        onClick = click,
+        shape = RoundedCornerShape(6.dp, 6.dp, bottom, bottom),
+        color = c.surfaceContainer,
+    ) {
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = 72.dp)

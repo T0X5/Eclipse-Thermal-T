@@ -372,7 +372,6 @@ internal fun ThemeSettings(vm: Dashboard) {
                     }
                 }
                 ThemeModeRow(vm)
-                PageScaleSetting(vm)
                 EffectRow(ToolGlyph.Monet, "Monet 取色", note, vm.monet, available, vm::useMonet)
                 Reveal(vm.monet) { AccentPicker(vm, LocalSystemAccent.current) }
             }

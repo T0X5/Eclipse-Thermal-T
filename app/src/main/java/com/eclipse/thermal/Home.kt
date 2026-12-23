@@ -271,6 +271,13 @@ internal fun Home(vm: Dashboard) {
                 else if (vm.linked && !vm.needsRestore) "已使用官方温控" else "恢复官方温控"
             )
         }
+        FilledTonalButton(
+            onClick = { vm.apply("factory") },
+            enabled = vm.linked && !vm.busy && !vm.conflict && (vm.mode != "factory" || vm.edited),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        ) {
+            Text(vm.factoryActionLabel())
+        }
     }
 }
 
@@ -288,3 +295,10 @@ internal fun BatteryReading(temp: IntState) {
         )
     else Text("$value°", fontSize = 56.sp, fontWeight = FontWeight.Bold, letterSpacing = (-3).sp)
 }
+
+internal fun Dashboard.factoryActionLabel() =
+    when {
+        switchingTo == "factory" -> "正在应用官方模板…"
+        mode == "factory" && !edited -> "已使用官方模板"
+        else -> "使用官方模板"
+    }

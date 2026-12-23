@@ -387,6 +387,22 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
                     fontSize = 16.sp,
                 )
             }
+            MiRow(
+                enabled = enabled && (vm.mode != "factory" || vm.edited),
+                onClick = { vm.apply("factory") },
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                startAction = {
+                    MiIcon(
+                        remember { MiuixIcons.Symbol.Layers.toImageVector(weight = 620f) },
+                        null,
+                        Modifier.padding(end = 10.dp).size(20.dp),
+                        tint = c.primary,
+                    )
+                },
+                endActions = { MiNext() },
+            ) {
+                MiText(vm.factoryActionLabel(), color = c.onSurface, fontSize = 16.sp)
+            }
         }
     }
 }

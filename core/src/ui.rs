@@ -115,14 +115,24 @@ impl Context {
             .collect();
         let mode = if files.is_empty() {
             "official"
-        } else if self.mode == "official" || MODES.contains(&self.mode.as_str()) {
+        } else if matches!(self.mode.as_str(), "official" | "factory")
+            || MODES.contains(&self.mode.as_str())
+        {
             &self.mode
         } else {
             "none"
         };
-        let edited = MODES.contains(&mode)
-            && !self.template().is_ok_and(|p| {
-                list_conf_files(&p) == files
+        let edited = (MODES.contains(&mode) || mode == "factory")
+            && !(if mode == "factory" {
+                apply::factory_dir()
+            } else {
+                self.template()
+            })
+            .is_ok_and(|p| {
+                list_conf_files(&p)
+                    .into_iter()
+                    .filter(|n| crate::text::is_thermal_conf(n))
+                    .eq(files.iter().cloned())
                     && files.iter().all(|f| {
                         fs::read(p.join(f))
                             .is_ok_and(|a| fs::read(self.sys.join(f)).is_ok_and(|b| a == b))
@@ -328,7 +338,8 @@ impl Context {
         if matches!(
             op,
             "save" | "frequency" | "load" | "list" | "batch" | "inventory" | "openEditor"
-        ) && (MODES.contains(&s(q, "mode"))
+        ) && (s(q, "mode") == "factory"
+            || MODES.contains(&s(q, "mode"))
             || (matches!(op, "save" | "frequency") && !s(q, "mode").is_empty()))
             && self.mode != s(q, "mode")
         {
