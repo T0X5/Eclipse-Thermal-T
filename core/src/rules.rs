@@ -419,8 +419,6 @@ fn append_charge_bat(out: &mut Lines, fname: &str, fast: bool, mb: &MonitorBat) 
     out.d.push(fmt_vals("target", &p.target) + "\n");
 }
 
-/// 删除原有 `MONITOR-BAT` / `ECLIPSE-CHARGE-BAT`，无线充与 SS-FAST 段改写或删除，
-/// 非跑分文件末尾追加自定义充电策略。
 pub fn chg_process(la: &mut Lines, fname: &str, fast: bool, mb: &MonitorBat) {
     let png = is_perf_nongame(fname);
     *la = map_sections(la, |sec, body| {
@@ -587,32 +585,14 @@ pub fn danger_process(la: &mut Lines) {
     la.d = la.d[start..=end].to_vec();
 }
 
-fn key_score(files: &[std::path::PathBuf], key_idx: usize) -> usize {
-    files
-        .iter()
-        .filter_map(|p| fs::read(p).ok())
-        .filter(|b| aes::decrypt(b, key_idx).is_some_and(|p| aes::is_conf_text(&p)))
-        .count()
-}
-
-fn detect_key(dir: &Path) -> Option<usize> {
-    let mut files: Vec<_> = fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|n| is_thermal_conf(&n.to_string_lossy()))
-        })
-        .take(8)
-        .collect();
-    files.sort();
-    let old = key_score(&files, 0);
-    let new = key_score(&files, 1);
-    if old == 0 && new == 0 {
-        return None;
-    }
-    Some(if new > old { 1 } else { 0 })
+pub fn decode_config(bytes: Vec<u8>) -> Option<(Lines, Option<usize>)> {
+    let (plain, key) = if aes::is_conf_text(&bytes) {
+        (bytes, None)
+    } else {
+        let (plain, key) = aes::decrypt_auto(&bytes)?;
+        (plain, Some(key))
+    };
+    Some((Lines::from_text(&String::from_utf8_lossy(&plain)), key))
 }
 
 pub const MODES: [&str; 4] = ["cool", "pro", "extreme", "danger"];
@@ -645,9 +625,8 @@ pub fn build_modes(in_dir: &Path, out_dir: &Path) -> Result<usize, String> {
     if !in_dir.join(NORMAL).exists() {
         return Err(format!("{}/{} 不存在", in_dir.display(), NORMAL));
     }
-    let key = detect_key(in_dir).ok_or("无法识别加密密钥")?;
-
-    let mut base: Vec<(String, Lines)> = Vec::new();
+    let mut base = Vec::new();
+    let mut counts = [0usize; aes::KEY_COUNT];
     for entry in fs::read_dir(in_dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -655,12 +634,14 @@ pub fn build_modes(in_dir: &Path, out_dir: &Path) -> Result<usize, String> {
             continue;
         }
         let bytes = fs::read(entry.path()).map_err(|e| e.to_string())?;
-        if let Some(plain) = aes::decrypt(&bytes, key) {
-            let text = String::from_utf8_lossy(&plain);
-            let mut lines = Lines::from_text(&text);
-            prepare_base(&mut lines);
-            base.push((name, lines));
+        let Some((mut lines, key_idx)) = decode_config(bytes) else {
+            continue;
+        };
+        if let Some(k) = key_idx {
+            counts[k] += 1;
         }
+        prepare_base(&mut lines);
+        base.push((name, lines, key_idx));
     }
     if base.is_empty() {
         return Err("解密后没有得到任何配置文件".into());
@@ -668,7 +649,7 @@ pub fn build_modes(in_dir: &Path, out_dir: &Path) -> Result<usize, String> {
 
     let idx = base
         .iter()
-        .position(|(n, _)| n == NORMAL)
+        .position(|item| item.0 == NORMAL)
         .ok_or("thermal-normal.conf 解密失败")?;
 
     let mb = load_monitor_bat(&base[idx].1).ok_or("MONITOR-BAT 段缺失或不完整")?;
@@ -676,18 +657,19 @@ pub fn build_modes(in_dir: &Path, out_dir: &Path) -> Result<usize, String> {
     policy_process(&mut normal_pre, NORMAL, false);
     let sd = load_ss_cpu(&normal_pre);
 
+    let fallback = usize::from(counts[1] > counts[0]);
     for mode in MODES {
         let dir = out_dir.join(mode);
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
-        for (name, lines) in &base {
+        for (name, lines, key_idx) in &base {
             let mut work = if name == NORMAL {
                 normal_pre.clone()
             } else {
                 lines.clone()
             };
             process_mode(&mut work, name, mode, &mb, &sd);
-            let enc = aes::encrypt(work.to_text().as_bytes(), key);
+            let enc = aes::encrypt(work.to_text().as_bytes(), key_idx.unwrap_or(fallback));
             fs::write(dir.join(name), enc).map_err(|e| e.to_string())?;
         }
 

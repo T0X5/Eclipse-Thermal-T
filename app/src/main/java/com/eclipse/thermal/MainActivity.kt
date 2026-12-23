@@ -156,8 +156,7 @@ private fun App(vm: Dashboard) {
                     }
                 Screen.About -> if (LocalMi.current) AboutPage(::close) else MaterialAbout(::close)
             }
-            // NavDisplay independently subscribes to system gesture progress. When off, handle only
-            // the commit.
+            // NavDisplay 会独立订阅返回手势进度。
             if (route != Screen.Main)
                 BackHandler(enabled = !vm.swipeBack && stack.lastOrNull() == route) { close() }
         }

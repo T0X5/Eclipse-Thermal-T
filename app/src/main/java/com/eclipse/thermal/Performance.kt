@@ -795,7 +795,6 @@ private fun InlineTier(
     val t = d.tiers.getOrNull(i) ?: return
     val original = originals.getOrNull(i)
     val colors = MaterialTheme.colorScheme
-    // Keep slider movement local to its row. The header only needs threshold crossings.
     val high = remember(t) { derivedStateOf { milli(t.trig) ?: 0 } }
     val low = remember(t) { derivedStateOf { milli(t.clr) ?: 0 } }
     val invalid by remember(t) { derivedStateOf { low.value >= high.value } }
@@ -1339,7 +1338,6 @@ private fun PerformanceForm(
         history.add(draft.snapshot(positions))
     }
     val initial = base
-    // Dragging one slider must not rescan every cluster or allocate a new preview list.
     val modified =
         remember(initial, draft) {
             draft.devices.mapIndexed { i, d ->

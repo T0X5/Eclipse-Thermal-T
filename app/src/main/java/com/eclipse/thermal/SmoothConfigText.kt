@@ -64,7 +64,6 @@ class SmoothConfigText(context: Context) : EditText(context) {
     }
 
     private fun reportChange(data: Editable) {
-        // 区间外的前缀与后缀未变；长度相同时只需精确核对区间内的字符。
         val dirty =
             data.length != baseline.length ||
                 (snapshot !== baseline &&

@@ -144,7 +144,6 @@ fn cmd_directory(args: &[String], encrypt: bool) -> i32 {
             }
         };
         let (data, key) = match (encrypt, aes::decrypt_auto(&bytes)) {
-            // 混合目录中已有的密文直接保留，避免二次加密。
             (true, Some((_, key))) => (bytes, key),
             (true, None) => (aes::encrypt(&bytes, default_key), default_key),
             (false, Some(result)) => result,
@@ -195,7 +194,7 @@ fn cmd_remode(args: &[String]) -> i32 {
         eprintln!("输入目录与输出目录不能相同");
         return 1;
     }
-    let mut base: Vec<(String, String)> = Vec::new();
+    let mut base = Vec::new();
     for name in list_conf_files(src) {
         let bytes = match fs::read(src.join(&name)) {
             Ok(b) => b,
@@ -204,9 +203,8 @@ fn cmd_remode(args: &[String]) -> i32 {
                 return 1;
             }
         };
-        // 解不开的跳过 (与 build 行为一致, 如 thermal-chg-only.conf)
-        if let Some((plain, _)) = aes::decrypt_auto(&bytes) {
-            base.push((name, String::from_utf8_lossy(&plain).into_owned()));
+        if let Some((lines, _)) = rules::decode_config(bytes) {
+            base.push((name, lines));
         }
     }
     if base.is_empty() {
@@ -220,26 +218,24 @@ fn cmd_remode(args: &[String]) -> i32 {
     }
 
     let normal = rules::NORMAL;
-    let Some(idx) = base.iter().position(|(n, _)| n == normal) else {
-        eprintln!("eclipse: 缺少 {}", normal);
+    let Some((_, normal_lines)) = base.iter().find(|(name, _)| name == normal) else {
+        eprintln!("eclipse: 缺少 {normal}");
         return 1;
     };
-    let normal_lines = text::Lines::from_text(&base[idx].1);
-    let Some(mb) = rules::load_monitor_bat(&normal_lines) else {
+    let Some(mb) = rules::load_monitor_bat(normal_lines) else {
         eprintln!("eclipse: MONITOR-BAT 段缺失或不完整");
         return 1;
     };
-    let mut normal_pre = normal_lines;
+    let mut normal_pre = normal_lines.clone();
     rules::policy_process(&mut normal_pre, normal, false);
     let sd = rules::load_ss_cpu(&normal_pre);
 
     let (mut ok, mut fail) = (0usize, 0usize);
-    for (name, text) in &base {
-        let mut work = text::Lines::from_text(text);
+    for (name, mut work) in base {
         rules::prepare_base(&mut work);
-        rules::process_mode(&mut work, name, mode, &mb, &sd);
+        rules::process_mode(&mut work, &name, mode, &mb, &sd);
 
-        if storage::replace(&dst.join(name), work.to_text().as_bytes(), 0o600).is_ok() {
+        if storage::replace(&dst.join(&name), work.to_text().as_bytes(), 0o600).is_ok() {
             ok += 1;
         } else {
             eprintln!("eclipse: 写入 {} 失败", name);

@@ -38,6 +38,16 @@ done
         assert (p.returncode==1 and 'error' in res) if fail else p.returncode==0, res
         return res['error'] if fail else res.get('data')
     def files(p):return {f.name:f.read_bytes() for f in p.glob('thermal*.conf')}
+    source=root/'mixed';source.mkdir()
+    normal='thermal-normal.conf'
+    chg='thermal-chg-only.conf'
+    shutil.copy(fixture/'pro'/normal,source/normal)
+    (source/chg).write_bytes(b'[VIRTUAL-SENSOR-TEST]\n')
+    generated=root/'generated'
+    subprocess.run([binary,'build',source,generated],check=True,timeout=12)
+    for mode in ('cool','pro','extreme','danger'):
+        assert set(files(generated/mode))=={normal,chg}
+        assert (generated/mode/chg).stat().st_size>0
     other=sysdir/'untouched/foreign.conf'
     total=empty=0
     for mode in ('cool','extreme','danger','official','pro'):
@@ -149,7 +159,6 @@ done
     assert files(sysdir)==original and (root/'attrs').read_text().splitlines()[-2:]==['-i','+i']
     attr.write_text(normal)
     print('OK: malformed lock setting, unlock failure, lock restoration')
-    # Exercise replacements, additions and removals irrespective of fixture overlap.
     old_only=sysdir/'thermal-regression-old.conf'
     new_only=mod/'dali/cool/thermal-regression-new.conf'
     old_only.write_bytes(b'old');old_only.chmod(0o640)

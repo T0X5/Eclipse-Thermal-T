@@ -283,7 +283,6 @@ fn apply_inner(data_root: &Path, device: &str, mode: &str, switching: bool) -> R
             names
         };
 
-        // 模板全部读入内存后再动现有配置: 读失败时保持原状
         let mut payloads: Vec<(String, Vec<u8>)> = Vec::with_capacity(names.len());
         for name in &names {
             let data =

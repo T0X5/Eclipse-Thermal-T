@@ -43,7 +43,6 @@ internal val LocalDockSpace = compositionLocalOf { 0.dp }
 internal val glassAvailable
     get() = Build.VERSION.SDK_INT >= 33 && isRuntimeShaderSupported()
 
-// The stationary bar and moving lens sample the same page in their own local coordinates.
 private const val REFRACTION =
     """
 uniform shader scene;
@@ -125,7 +124,6 @@ private class DockFrame(motion: DockMotion) {
     }
 }
 
-// Both ink passes use the same outline. Key it on actual pixel bounds, including layout changes.
 private class DockClip {
     private val path = Path()
     private var lastX = Float.NaN
