@@ -194,7 +194,27 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val gate = ModeGate()
+    private val gate = ModeGate(android.os.SystemClock::elapsedRealtime)
+    var cooldownSeconds by mutableIntStateOf(0)
+        private set
+
+    val modeBlocked
+        get() = busy || cooldownSeconds > 0
+
+    val cooldownText
+        get() = if (cooldownSeconds > 0) " · ${cooldownSeconds}s 后可切换" else ""
+
+    private fun startCountdown() {
+        viewModelScope.launch {
+            while (true) {
+                val left = gate.remainingMillis()
+                cooldownSeconds = ((left + 999) / 1000).toInt()
+                if (left == 0L) break
+                delay((left - 1) % 1000 + 1)
+            }
+        }
+    }
+
     var switchingTo by mutableStateOf<String?>(null)
         private set
 
@@ -204,6 +224,7 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         switchingTo = id
         message = ""
         work {
+            var success = false
             try {
                 if (!ready && id != "official" && id != "factory") {
                     api.prepare(fillMissing = true)
@@ -215,6 +236,7 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
                 service = status.optString("service")
                 acceptStatus(status)
                 check(service == "running") { "已写入，但服务未确认运行，请刷新检查" }
+                success = true
                 message = if (id == "official") "已恢复官方温控并解除锁定" else "已切换至 ${modeNames[id]}"
             } catch (e: CancellationException) {
                 throw e
@@ -223,7 +245,8 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
                 throw e
             } finally {
                 switchingTo = null
-                gate.finish()
+                gate.finish(success)
+                if (success) startCountdown()
             }
         }
     }

@@ -220,7 +220,7 @@ private fun ModeTile(
 internal fun MiHome(vm: Dashboard, temp: IntState) {
     val c = MiuixTheme.colorScheme
     val running = vm.linked && vm.service == "running"
-    val enabled = !vm.busy && vm.linked && !vm.conflict
+    val enabled = !vm.modeBlocked && vm.linked && !vm.conflict
     val neutral = c.onSurfaceVariantSummary
     val status =
         when {
@@ -307,7 +307,8 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
                             else ->
                                 "当前模式   " +
                                     (modeNames[vm.mode] ?: "未识别") +
-                                    if (vm.edited) " · 已编辑" else ""
+                                    (if (vm.edited) " · 已编辑" else "") +
+                                    vm.cooldownText
                         },
                         fontSize = 14.sp,
                         color = c.onSurface,

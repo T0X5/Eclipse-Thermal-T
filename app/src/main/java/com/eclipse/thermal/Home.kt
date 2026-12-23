@@ -116,7 +116,9 @@ internal fun Home(vm: Dashboard) {
                         BatteryReading(temp)
                         Text(
                             if (vm.linked)
-                                (modeNames[vm.mode] ?: "未知模式") + (if (vm.edited) " · 已编辑" else "")
+                                (modeNames[vm.mode] ?: "未知模式") +
+                                    (if (vm.edited) " · 已编辑" else "") +
+                                    vm.cooldownText
                             else if (vm.busy) "正在连接 Root…" else "尚未连接",
                             style = MaterialTheme.typography.titleMedium,
                         )
@@ -228,7 +230,7 @@ internal fun Home(vm: Dashboard) {
                             else if (vm.conflict) vm.message = "请先停用原模块并重启"
                             else vm.apply(modes[i].first)
                         },
-                        enabled = !vm.busy,
+                        enabled = !vm.modeBlocked,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(radius),
                         color = tile,
@@ -263,7 +265,7 @@ internal fun Home(vm: Dashboard) {
         }
         OutlinedButton(
             onClick = { vm.apply("official") },
-            enabled = vm.linked && !vm.busy && !vm.conflict && vm.needsRestore,
+            enabled = vm.linked && !vm.modeBlocked && !vm.conflict && vm.needsRestore,
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
             Text(
@@ -273,7 +275,8 @@ internal fun Home(vm: Dashboard) {
         }
         FilledTonalButton(
             onClick = { vm.apply("factory") },
-            enabled = vm.linked && !vm.busy && !vm.conflict && (vm.mode != "factory" || vm.edited),
+            enabled =
+                vm.linked && !vm.modeBlocked && !vm.conflict && (vm.mode != "factory" || vm.edited),
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) {
             Text(vm.factoryActionLabel())
