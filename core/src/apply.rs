@@ -62,36 +62,6 @@ fn empty(dir: &Path) -> Result<bool, String> {
         .is_none())
 }
 
-// Android 上不同加密策略的目录即使位于同一分区，rename 也可能返回 EXDEV。
-fn backup_extra(src: &Path, dst: &Path) -> Result<(), String> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let meta = src.symlink_metadata().map_err(|e| e.to_string())?;
-    if meta.is_dir() {
-        return fs::rename(src, dst)
-            .map_err(|e| format!("请先手动移出目录 {}：{e}", src.display()));
-    }
-    if !meta.is_file() {
-        return Err(format!("已保留特殊文件，请手动检查 {}", src.display()));
-    }
-    let result = (|| -> std::io::Result<()> {
-        let mut input = fs::File::open(src)?;
-        let mut copy = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(dst)?;
-        std::io::copy(&mut input, &mut copy)?;
-        copy.sync_all()?;
-        drop(copy);
-        if !same_file_contents(src, dst)? {
-            return Err(std::io::Error::other("文件内容发生变化"));
-        }
-        Ok(())
-    })();
-    result.map_err(|e| format!("备份校验失败，已保留 {}：{e}", src.display()))?;
-    fs::remove_file(src).map_err(|e| format!("备份成功，清理 {} 失败：{e}", src.display()))
-}
-
 fn same_file_contents(a: &Path, b: &Path) -> std::io::Result<bool> {
     use std::io::Read;
     let mut left = fs::File::open(a)?;
@@ -148,40 +118,18 @@ fn restore_official(root: &Path, dir: &Path) -> Result<(), String> {
     if dir.is_symlink() || !dir.is_dir() || Path::new(&thermal_dir()).is_symlink() {
         return Err("温控目录无效，已停止还原".into());
     }
-    let entries = fs::read_dir(dir)
-        .map_err(|e| e.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    let mut extras = Vec::new();
-    for entry in &entries {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name != "files.ini" && !crate::text::is_thermal_conf(&name) {
-            extras.push(entry.path());
-        }
-    }
     storage::protect(false)?;
     storage::replace(&root.join("thermal_lock"), b"0\n", 0o600)?;
-    if !extras.is_empty() {
-        let backup = root.join(format!(
-            "restore-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|e| e.to_string())?
-                .as_nanos()
-        ));
-        fs::create_dir(&backup).map_err(|e| e.to_string())?;
-        for path in extras {
-            let name = path.file_name().ok_or("无效文件名")?;
-            if let Err(error) = backup_extra(&path, &backup.join(name)) {
-                let _ = fs::remove_dir(&backup);
-                return Err(error);
-            }
-        }
-    }
-    for path in storage::managed(dir)? {
-        fs::remove_file(&path).map_err(|e| format!("无法清理 {}：{e}", path.display()))?;
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        let kind = entry.file_type().map_err(|e| e.to_string())?;
+        let result = if kind.is_dir() {
+            fs::remove_dir_all(&path)
+        } else {
+            fs::remove_file(&path)
+        };
+        result.map_err(|e| format!("无法清理 {}：{e}", path.display()))?;
     }
     if !empty(dir)? {
         return Err("温控目录仍有文件，请刷新检查".into());
@@ -358,11 +306,6 @@ mod restore_tests {
         assert!(stock_files(&dir, &factory));
         fs::write(dir.join("thermal-normal.conf"), vec![8; 18000]).unwrap();
         assert!(!stock_files(&dir, &factory));
-        assert!(backup_extra(&marker, &tmp.join("absent/copy")).is_err());
-        assert!(marker.exists());
-        backup_extra(&marker, &tmp.join("copy")).unwrap();
-        assert!(!marker.exists());
-        assert_eq!(fs::read(tmp.join("copy")).unwrap(), b"local_cool\n");
         fs::remove_dir_all(tmp).unwrap();
     }
 }

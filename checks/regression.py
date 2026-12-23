@@ -44,6 +44,10 @@ done
         if mode=='official':
             ui('lock',enabled=True)
             (sysdir/'.extra').write_text('hidden')
+            outside=root/'outside';outside.mkdir();(outside/'keep').write_text('keep')
+            (sysdir/'link').symlink_to(outside,target_is_directory=True)
+            (other.parent/'link').symlink_to(outside/'keep')
+            lastpid=(root/'pid').read_text()
             (sysdir/'thermal.current.ini').write_bytes(b'local_cool\n')
         result=ui('apply',selected=mode,withStatus=True)
         assert result['mode']==mode and result['service']=='running' and not result['edited']
@@ -51,14 +55,14 @@ done
             assert not list(sysdir.iterdir()) and not result['locked'] and not result['needsRestore']
             assert ui('status')['mode']=='official' and (mod/'thermal_lock').read_text().strip()=='0'
             assert (root/'attrs').read_text().splitlines()[-1]=='-i'
-            assert next(mod.glob('restore-*/.extra')).read_text()=='hidden'
-            assert next(mod.glob('restore-*/thermal.current.ini')).read_bytes()==b'local_cool\n'
-            other=next(mod.glob('restore-*/untouched/foreign.conf'))
+            assert not other.exists() and not list(mod.glob('restore-*'))
+            assert (outside/'keep').read_text()=='keep' and lastpid!=(root/'pid').read_text()
+            print('OK: official unlock, clear all including hidden and nested files, preserve link targets, restart without backups')
             (sysdir/'files.ini').write_text('official\n')
             assert ui('status')['needsRestore']
             ui('apply',selected='official',withStatus=True)
             assert not list(sysdir.iterdir())
-        assert other.read_text()=='keep'
+        if mode in ('cool','extreme','danger'): assert other.read_text()=='keep'
         assert files(sysdir)==files(fixture/mode)
         for name,data in files(sysdir).items():
             args=dict(source='config',file=name,mode=mode)
