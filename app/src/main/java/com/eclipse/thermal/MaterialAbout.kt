@@ -24,7 +24,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.symbol.toImageVector
 
 @Composable
-internal fun MaterialAbout(back: () -> Unit) {
+internal fun MaterialAbout(updates: AppUpdates, back: () -> Unit) {
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -111,6 +111,7 @@ internal fun MaterialAbout(back: () -> Unit) {
                     ) {
                         AuthorRow()
                     }
+                    LinkRow(updates.label, true, update = true) { updates.check() }
                     LinkRow("在 GitHub 查看源码", true) { context.openProject() }
                     LinkRow("加入我们的 QQ 群聊", false) { context.openGroup() }
                 }
@@ -120,7 +121,7 @@ internal fun MaterialAbout(back: () -> Unit) {
 }
 
 @Composable
-private fun LinkRow(title: String, code: Boolean, click: () -> Unit) {
+private fun LinkRow(title: String, code: Boolean, update: Boolean = false, click: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val bottom = if (code) 6.dp else 26.dp
     Surface(
@@ -143,7 +144,7 @@ private fun LinkRow(title: String, code: Boolean, click: () -> Unit) {
                 Box(contentAlignment = Alignment.Center) {
                     if (code)
                         Text(
-                            "</>",
+                            if (update) "↑" else "</>",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                         )

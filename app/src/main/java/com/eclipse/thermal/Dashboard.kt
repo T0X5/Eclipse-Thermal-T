@@ -170,8 +170,11 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf("")
     var report by mutableStateOf(emptyList<String>())
 
+    val updates = AppUpdates(viewModelScope)
+
     init {
         connect()
+        updates.check(automatic = true)
     }
 
     fun work(task: suspend () -> Unit) {

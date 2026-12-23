@@ -51,11 +51,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-private const val projectUrl = "https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android"
+internal const val projectUrl = "https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android"
 private const val groupNumber = "602395784"
 
-internal fun Context.openProject() {
-    runCatching { startActivity(Intent(Intent.ACTION_VIEW, projectUrl.toUri())) }
+internal fun Context.openProject(path: String = "") {
+    runCatching { startActivity(Intent(Intent.ACTION_VIEW, (projectUrl + path).toUri())) }
         .onFailure { Toast.makeText(this, "未找到可用浏览器", Toast.LENGTH_SHORT).show() }
 }
 
@@ -115,7 +115,7 @@ internal fun AboutEntry(open: () -> Unit) {
 }
 
 @Composable
-internal fun AboutPage(back: () -> Unit) {
+internal fun AboutPage(updates: AppUpdates, back: () -> Unit) {
     val topAppBarScrollBehavior = MiuixScrollBehavior()
     val lazyListState = rememberLazyListState()
     var logoHeightPx by remember { mutableIntStateOf(0) }
@@ -173,6 +173,7 @@ internal fun AboutPage(back: () -> Unit) {
                 if (barBlurBackdrop != null) Modifier.layerBackdrop(barBlurBackdrop) else Modifier
         ) {
             AboutContent(
+                updates = updates,
                 innerPadding = innerPadding,
                 topAppBarScrollBehavior = topAppBarScrollBehavior,
                 lazyListState = lazyListState,
@@ -185,6 +186,7 @@ internal fun AboutPage(back: () -> Unit) {
 
 @Composable
 private fun AboutContent(
+    updates: AppUpdates,
     innerPadding: PaddingValues,
     topAppBarScrollBehavior: ScrollBehavior,
     lazyListState: LazyListState,
@@ -352,6 +354,7 @@ private fun AboutContent(
                             ),
                     ) {
                         AuthorRow()
+                        ArrowPreference(title = updates.label, onClick = { updates.check() })
                         ArrowPreference(
                             title = "在 GitHub 查看源码",
                             onClick = { context.openProject() },

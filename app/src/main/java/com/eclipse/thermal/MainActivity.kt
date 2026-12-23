@@ -132,6 +132,7 @@ private fun App(vm: Dashboard) {
             LocalLayoutDirection.current == LayoutDirection.Rtl -> NavSwipeDirection.RightToLeft
             else -> NavSwipeDirection.LeftToRight
         }
+    ReleaseDialog(vm.updates)
     NavDisplay(
         backStack = stack,
         modifier = Modifier.fillMaxSize(),
@@ -154,7 +155,7 @@ private fun App(vm: Dashboard) {
                     ) {
                         ThemePage(vm, ::close)
                     }
-                Screen.About -> if (LocalMi.current) AboutPage(::close) else MaterialAbout(::close)
+                Screen.About -> if (LocalMi.current) AboutPage(vm.updates, ::close) else MaterialAbout(vm.updates, ::close)
             }
             // NavDisplay 会独立订阅返回手势进度。
             if (route != Screen.Main)
@@ -185,7 +186,7 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
         }
     }
     BackHandler(active && page != 0) { go(0) }
-    if (active && vm.showTemplateUpdate && vm.linked && !vm.busy && !vm.conflict && !dirty) {
+    if (active && vm.updates.available == null && vm.showTemplateUpdate && vm.linked && !vm.busy && !vm.conflict && !dirty) {
         LaunchedEffect(Unit) { vm.noticeShown() }
         val later = { vm.showTemplateUpdate = false }
         AppDialog(
