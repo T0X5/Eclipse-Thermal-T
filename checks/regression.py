@@ -38,9 +38,13 @@ done
         assert (p.returncode==1 and 'error' in res) if fail else p.returncode==0, res
         return res['error'] if fail else res.get('data')
     def files(p):return {f.name:f.read_bytes() for f in p.glob('thermal*.conf')}
-    other=sysdir/'untouched/foreign.conf';other.parent.mkdir();other.write_text('keep')
+    other=sysdir/'untouched/foreign.conf'
     total=empty=0
     for mode in ('cool','extreme','danger','official','pro'):
+        other.parent.mkdir();other.write_text('keep')
+        (sysdir/'.stale').write_text('old')
+        (sysdir/'thermal.current.ini').write_text('local_cool')
+        (sysdir/'outside-link').symlink_to(root/'pid')
         if mode=='official':
             ui('lock',enabled=True)
             (sysdir/'.extra').write_text('hidden')
@@ -62,7 +66,10 @@ done
             assert ui('status')['needsRestore']
             ui('apply',selected='official',withStatus=True)
             assert not list(sysdir.iterdir())
-        if mode in ('cool','extreme','danger'): assert other.read_text()=='keep'
+        assert not other.exists() and not (sysdir/'.stale').exists() and not (sysdir/'thermal.current.ini').exists()
+        assert not (sysdir/'outside-link').is_symlink() and (root/'pid').is_file()
+        assert not list(sysdir.parent.glob('.eclipse-rollback-*'))
+        if mode!='official':assert {p.name for p in sysdir.iterdir()}==set(files(fixture/mode))|{'files.ini'}
         assert files(sysdir)==files(fixture/mode)
         for name,data in files(sysdir).items():
             args=dict(source='config',file=name,mode=mode)
@@ -150,6 +157,7 @@ done
     def snapshot():
         return {p.name:(p.read_bytes(),p.stat().st_ino,p.stat().st_mode,p.stat().st_nlink)
                 for p in sysdir.iterdir()}
+    (sysdir/'.foreign').write_bytes(b'preserved on failure')
     before=snapshot()
     pid=(root/'pid').read_text()
     for cmd in ('chown','restorecon'):
@@ -163,7 +171,13 @@ done
         assert snapshot()==before and (root/'pid').read_text()==pid
         assert (root/'attrs').read_text().splitlines()[-2:]==['-i','+i']
         assert ui('status')['mode']=='pro' and ui('status')['locked']
+    (sysdir/'.foreign').unlink()
     old_only.unlink();new_only.unlink()
+    (sysdir/'thermal.current.ini').write_text('keep-on-boot')
+    (sysdir/'thermal-normal.conf').unlink()
+    subprocess.run([binary,'boot'],cwd=root,env=env,check=True,timeout=12)
+    assert (sysdir/'thermal.current.ini').read_text()=='keep-on-boot' and files(sysdir)==original
+    print('OK: full switch clears previous directory, rollback restores extras, boot preserves extras')
     print('OK: chown/restorecon failure rolls back originals, mode marker and lock')
     freq=dict(mode='pro',file=args['file'],scene='daily',where='both',conf={'cpu0':[dict(trig='40000',clr='37000',target='1200000')]})
     r=ui('frequency',**freq)

@@ -115,9 +115,6 @@ fn matches_factory(dir: &Path) -> bool {
 }
 
 fn restore_official(root: &Path, dir: &Path) -> Result<(), String> {
-    if dir.is_symlink() || !dir.is_dir() || Path::new(&thermal_dir()).is_symlink() {
-        return Err("温控目录无效，已停止还原".into());
-    }
     storage::protect(false)?;
     storage::replace(&root.join("thermal_lock"), b"0\n", 0o600)?;
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
@@ -137,82 +134,89 @@ fn restore_official(root: &Path, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// replace 只替换目录项，不改原 inode。先在同一文件系统留硬链接，
-// 回滚时无需分配文件数据，也不依赖失败的 chown / restorecon。
-fn install_mode(config: &Path, payloads: &[(String, Vec<u8>)], mode: &str) -> Result<(), String> {
+// 暂存到同一分区的兄弟目录，保持 config 本身的权限和 SELinux 标签。
+fn install_mode(
+    config: &Path,
+    payloads: &[(String, Vec<u8>)],
+    mode: &str,
+    switching: bool,
+) -> Result<(), String> {
     use std::os::unix::fs::DirBuilderExt;
-    let existing = storage::managed(config)?;
-    let backup = config.join(format!(".eclipse-rollback-{}", std::process::id()));
+    let parent = config.parent().ok_or("温控目录无效")?;
+    let existing = if switching {
+        fs::read_dir(config)
+            .map_err(|e| e.to_string())?
+            .map(|e| e.map(|item| item.path()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?
+    } else {
+        storage::managed(config)?
+    };
+    let backup = parent.join(format!(".eclipse-rollback-{}", std::process::id()));
     fs::DirBuilder::new()
         .mode(0o700)
         .create(&backup)
-        .map_err(|e| format!("无法创建备份，未写入配置：{e}"))?;
+        .map_err(|e| format!("无法建立回滚目录，未写入配置：{e}"))?;
     let mut saved = Vec::new();
-    let mut changed = Vec::new();
+    let mut written = Vec::new();
     let result = (|| -> Result<(), String> {
         for path in &existing {
             let dest = backup.join(path.file_name().ok_or("文件名无效")?);
-            fs::hard_link(path, &dest).map_err(|e| format!("备份 {} 失败：{e}", path.display()))?;
+            fs::rename(path, &dest).map_err(|e| format!("无法清空 {}：{e}", path.display()))?;
             saved.push((path, dest));
+        }
+        if switching && !empty(config)? {
+            return Err("配置目录被其他进程写入，已中止切换".into());
         }
         for (name, data) in payloads {
             let path = config.join(name);
             storage::replace(&path, data, 0o771)?;
-            changed.push(path);
+            written.push(path);
         }
         let marker = config.join("files.ini");
-        for old in &existing {
-            if old != &marker && !changed.contains(old) {
-                fs::remove_file(old).map_err(|e| format!("清理 {} 失败：{e}", old.display()))?;
-                changed.push(old.clone());
-            }
-        }
         storage::replace(&marker, format!("{mode}\n").as_bytes(), 0o771)?;
-        changed.push(marker);
-        let paths = storage::managed(config)?;
-        storage::command("chown", &["root:system"], &paths)?;
-        storage::command("restorecon", &["-F"], &paths)
+        written.push(marker);
+        storage::command("chown", &["root:system"], &written)?;
+        storage::command("restorecon", &["-F"], &written)
     })();
-
-    let mut errors = Vec::new();
-    if result.is_err() {
-        for path in &changed {
-            if !existing.contains(path) {
-                if let Err(e) = fs::remove_file(path) {
-                    if e.kind() != std::io::ErrorKind::NotFound {
-                        errors.push(format!("移除 {}：{e}", path.display()));
-                    }
+    if let Err(reason) = result {
+        let mut errors = Vec::new();
+        for path in written {
+            if let Err(e) = fs::remove_file(&path) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    errors.push(format!("{}：{e}", path.display()));
                 }
             }
         }
-    }
-    // 即使某项恢复失败也继续恢复其余项；失败的备份留给人工恢复。
-    for (path, copy) in saved {
-        let action = if result.is_err() && changed.contains(path) {
-            fs::rename(&copy, path)
-        } else {
-            fs::remove_file(&copy)
-        };
-        if let Err(e) = action {
-            errors.push(format!("{}：{e}", copy.display()));
+        for (path, copy) in saved {
+            if let Err(e) = fs::rename(&copy, path) {
+                errors.push(format!("{}：{e}", copy.display()));
+            }
         }
+        if let Err(e) = fs::remove_dir(&backup) {
+            errors.push(format!("{}：{e}", backup.display()));
+        }
+        return if errors.is_empty() {
+            Err(format!("模式写入失败，已回滚至原配置：{reason}"))
+        } else {
+            Err(format!(
+                "模式写入失败：{reason}；回滚失败：{}",
+                errors.join("；")
+            ))
+        };
     }
-    if let Err(e) = fs::remove_dir(&backup) {
-        errors.push(format!("{}：{e}", backup.display()));
-    }
-    match result {
-        Ok(()) if errors.is_empty() => Ok(()),
-        Ok(()) => Err(format!("配置已写入，备份清理失败：{}", errors.join("；"))),
-        Err(e) if errors.is_empty() && changed.is_empty() => Err(format!("未改动原配置：{e}")),
-        Err(e) if errors.is_empty() => Err(format!("模式写入失败，已回滚至原配置：{e}")),
-        Err(e) => Err(format!(
-            "模式写入失败：{e}；回滚或清理失败：{}",
-            errors.join("；")
-        )),
-    }
+    fs::remove_dir_all(&backup).map_err(|e| format!("配置已写入，临时目录清理失败：{e}"))
 }
 
 pub fn apply(data_root: &Path, device: &str, mode: &str) -> Result<(), String> {
+    apply_inner(data_root, device, mode, true)
+}
+
+pub fn repair(data_root: &Path, device: &str, mode: &str) -> Result<(), String> {
+    apply_inner(data_root, device, mode, false)
+}
+
+fn apply_inner(data_root: &Path, device: &str, mode: &str, switching: bool) -> Result<(), String> {
     if mode != "official" && (device.is_empty() || device.starts_with('.') || device.contains('/'))
     {
         return Err("无效设备代号".into());
@@ -223,6 +227,9 @@ pub fn apply(data_root: &Path, device: &str, mode: &str) -> Result<(), String> {
     let cfg = config_dir();
     let config = Path::new(&cfg);
 
+    if config.is_symlink() || !config.is_dir() || Path::new(&thermal_dir()).is_symlink() {
+        return Err("温控目录无效".into());
+    }
     if mode == "official" {
         restore_official(data_root, config)?;
     } else {
@@ -260,7 +267,9 @@ pub fn apply(data_root: &Path, device: &str, mode: &str) -> Result<(), String> {
             payloads.push((name.clone(), data));
         }
 
-        storage::with_unlocked(data_root, || install_mode(config, &payloads, mode))?;
+        storage::with_unlocked(data_root, || {
+            install_mode(config, &payloads, mode, switching)
+        })?;
     }
     if !restart_thermald() {
         return Err("配置已写入，未确认温控服务完成重启，请刷新检查".into());

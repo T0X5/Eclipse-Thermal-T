@@ -449,7 +449,7 @@ pub fn boot() -> Result<(), String> {
         && MODES.contains(&c.mode.as_str())
         && (!c.sys.join("thermal-normal.conf").is_file() || list_conf_files(&c.sys).len() < 10)
     {
-        apply::apply(&c.root, &c.device, &c.mode)?
+        apply::repair(&c.root, &c.device, &c.mode)?
     }
     Ok(())
 }
