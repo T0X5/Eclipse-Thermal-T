@@ -3,12 +3,8 @@ package com.eclipse.thermal
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,88 +21,6 @@ import top.yukonga.miuix.kmp.icon.symbol.*
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-@Composable
-internal fun OfficialEditor(openHome: () -> Unit) {
-    val mi = LocalMi.current
-    val c = MaterialTheme.colorScheme
-    val title = "正在使用官方温控"
-    val note = "当前没有可编辑的自定义配置。切换到定制模式后，即可在这里编辑。"
-    Box(
-        Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = if (mi) 12.dp else 16.dp)
-            .padding(top = 8.dp, bottom = LocalDockSpace.current + 16.dp),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Box(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
-            AdaptiveCard {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        Modifier.size(66.dp)
-                            .background(
-                                c.primaryContainer,
-                                if (mi) CircleShape else RoundedCornerShape(24.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (mi)
-                            Icon(
-                                remember {
-                                    MiuixIcons.Symbol.Document.toImageVector(weight = 540f)
-                                },
-                                null,
-                                Modifier.size(32.dp),
-                                tint = c.primary,
-                            )
-                        else
-                            CompositionLocalProvider(
-                                androidx.compose.material3.LocalContentColor provides
-                                    c.onPrimaryContainer
-                            ) {
-                                Mark(2)
-                            }
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    if (mi)
-                        MiText(
-                            title,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = c.onSurface,
-                        )
-                    else Text(title, style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(8.dp))
-                    if (mi)
-                        MiText(
-                            note,
-                            color = c.onSurfaceVariant,
-                            fontSize = 15.sp,
-                            lineHeight = 22.sp,
-                            textAlign = TextAlign.Center,
-                        )
-                    else
-                        Text(
-                            note,
-                            color = c.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                        )
-                    Spacer(Modifier.height(22.dp))
-                    ActionButton(
-                        "前往温控页",
-                        true,
-                        Modifier.widthIn(min = 160.dp).heightIn(min = 46.dp),
-                        click = openHome,
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 internal fun ConfigFilePicker(
