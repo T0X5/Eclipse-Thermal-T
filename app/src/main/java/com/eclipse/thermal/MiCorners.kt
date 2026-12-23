@@ -40,8 +40,9 @@ internal object MiCorners {
             layoutDirection: LayoutDirection,
             density: Density,
         ): Outline {
-            val px = with(density) { radius.toPx() }
-            val end = with(density) { bottom.toPx() }
+            val limit = size.minDimension / 2f
+            val px = with(density) { radius.toPx().coerceAtMost(limit) }
+            val end = with(density) { bottom.toPx().coerceAtMost(limit) }
             return Outline.Generic(
                 Path().apply {
                     addSquircleRect(

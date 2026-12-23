@@ -1637,7 +1637,7 @@ private fun PerformanceForm(
     }
     if (saving)
         AppDialog(
-            onDismissRequest = {},
+            onDismissRequest = null,
             title = { Text("正在保存") },
             text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
             confirmButton = {},

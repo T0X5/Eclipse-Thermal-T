@@ -191,7 +191,7 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
         AppDialog(
             onDismissRequest = later,
             title = { Text("本地模板有更新") },
-            text = { Text("新版支持处理 thermal-chg-only.conf。重新生成会覆盖四套本地模板及其手动修改，不会切换当前模式。也可以稍后在温控页更新。") },
+            text = { TemplateUpdateDetails() },
             dismissButton = { DialogCancel(onClick = later) { Text("稍后再说") } },
             confirmButton = {
                 DialogConfirm(onClick = {

@@ -22,15 +22,6 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 @Composable
-internal fun TemplateUpdateButton(vm: Dashboard) {
-    if (vm.templateUpdate && vm.linked && !vm.conflict) {
-        ActionButton("模板有更新 · 查看", !vm.busy, Modifier.fillMaxWidth(), primary = false) {
-            vm.showTemplateUpdate = true
-        }
-    }
-}
-
-@Composable
 internal fun Home(vm: Dashboard) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme

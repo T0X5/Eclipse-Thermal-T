@@ -1,6 +1,11 @@
 package com.eclipse.thermal
 
 import android.os.Build
+import androidx.compose.animation.*
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -463,12 +468,15 @@ internal fun AppSheet(
 
 private val LocalButtonWidth = compositionLocalOf<Modifier> { Modifier }
 
+private val LocalDialogFinish = compositionLocalOf<(() -> Unit) -> Unit> { { action -> action() } }
+
 @Composable
 internal fun DialogConfirm(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    val finish = LocalDialogFinish.current
     if (LocalMi.current)
         top.yukonga.miuix.kmp.basic.Button(
             cornerRadius = MiCorners.action,
-            onClick = onClick,
+            onClick = { finish(onClick) },
             modifier = LocalButtonWidth.current,
             colors =
                 MiButtons.buttonColorsPrimary(
@@ -480,70 +488,106 @@ internal fun DialogConfirm(onClick: () -> Unit, content: @Composable RowScope.()
                 this@Button.content()
             }
         }
-    else Button(onClick = onClick, content = content)
+    else Button(onClick = { finish(onClick) }, content = content)
 }
 
 @Composable
 internal fun DialogCancel(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    val finish = LocalDialogFinish.current
     if (LocalMi.current)
         top.yukonga.miuix.kmp.basic.Button(
             cornerRadius = MiCorners.action,
-            onClick = onClick,
+            onClick = { finish(onClick) },
             modifier = LocalButtonWidth.current,
         ) {
             CompositionLocalProvider(LocalContentColor provides MiuixTheme.colorScheme.onSurface) {
                 this@Button.content()
             }
         }
-    else TextButton(onClick = onClick, content = content)
+    else TextButton(onClick = { finish(onClick) }, content = content)
 }
 
 @Composable
 internal fun AppDialog(
-    onDismissRequest: () -> Unit,
+    onDismissRequest: (() -> Unit)?,
     confirmButton: @Composable () -> Unit,
     dismissButton: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
 ) {
-    if (!LocalMi.current) {
-        AlertDialog(
-            onDismissRequest = onDismissRequest,
-            title = title,
-            text = text,
-            confirmButton = confirmButton,
-            dismissButton = dismissButton,
-        )
-        return
+    var action by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var completed by remember { mutableStateOf(false) }
+    val finish: (() -> Unit) -> Unit = { if (action == null) action = it }
+    val dismiss: () -> Unit = { onDismissRequest?.let(finish) }
+    fun complete() {
+        val callback = action ?: return
+        if (!completed) {
+            completed = true
+            callback()
+        }
     }
-    WindowDialog(
-        show = true,
-        cornerRadius = MiCorners.dialog,
-        onDismissRequest = onDismissRequest,
-    ) {
-        Column(
-            Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (title != null)
-                ProvideTextStyle(
-                    MiuixTheme.textStyles.title3.copy(color = MiuixTheme.colorScheme.onSurface)
+    CompositionLocalProvider(LocalDialogFinish provides finish) {
+        if (!LocalMi.current) {
+            val visibility = remember { MutableTransitionState(false) }
+            visibility.targetState = action == null
+            LaunchedEffect(visibility.isIdle, visibility.currentState, action) {
+                if (visibility.isIdle && !visibility.currentState) complete()
+            }
+            Dialog(onDismissRequest = dismiss) {
+                AnimatedVisibility(
+                    visibleState = visibility,
+                    enter = fadeIn(tween(180)) + scaleIn(tween(230), initialScale = .9f),
+                    exit = fadeOut(tween(160)) + scaleOut(tween(180), targetScale = .92f),
                 ) {
-                    title()
-                }
-            if (text != null)
-                Box(Modifier.weight(1f, fill = false)) {
-                    ProvideTextStyle(
-                        MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface)
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
-                        text()
+                        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            if (title != null) ProvideTextStyle(MaterialTheme.typography.headlineSmall, title)
+                            if (text != null) Box(Modifier.weight(1f, fill = false)) {
+                                ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
+                            }
+                            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                                dismissButton?.invoke()
+                                confirmButton()
+                            }
+                        }
                     }
                 }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CompositionLocalProvider(LocalButtonWidth provides Modifier.weight(1f)) {
-                    dismissButton?.invoke()
-                    confirmButton()
+            }
+            return@CompositionLocalProvider
+        }
+        WindowDialog(
+            show = action == null,
+            cornerRadius = MiCorners.dialog,
+            onDismissRequest = dismiss,
+            onDismissFinished = ::complete,
+        ) {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (title != null)
+                    ProvideTextStyle(
+                        MiuixTheme.textStyles.title3.copy(color = MiuixTheme.colorScheme.onSurface)
+                    ) {
+                        title()
+                    }
+                if (text != null)
+                    Box(Modifier.weight(1f, fill = false)) {
+                        ProvideTextStyle(
+                            MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface)
+                        ) {
+                            text()
+                        }
+                    }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CompositionLocalProvider(LocalButtonWidth provides Modifier.weight(1f)) {
+                        dismissButton?.invoke()
+                        confirmButton()
+                    }
                 }
             }
         }
