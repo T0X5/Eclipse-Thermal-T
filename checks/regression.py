@@ -226,7 +226,19 @@ done
     shutil.copy(fixture/'pro'/'thermal-normal.conf',factory/'thermal-normal.conf')
     original=(source/chg).read_bytes()
     (factory/chg).write_bytes(original)
-    assert ui('status')['ready'] and not (mod/'dali'/'pro'/chg).exists()
+    gaps=ui('status')['missingTemplates']
+    assert set(gaps)=={f'{m}/{chg}' for m in ('cool','pro','extreme','danger')}
+    shutil.copytree(generated,stage)
+    ui('fillTemplates',stage=stage.name)
+    assert not ui('status')['missingTemplates']
+    (mod/'dali'/'danger'/chg).write_bytes(b'')
+    assert not ui('status')['missingTemplates']
+    (mod/'dali'/'pro'/chg).unlink()
+    assert ui('status')['missingTemplates']==['pro/'+chg]
+    (factory/'thermal-other.conf').write_bytes(original)
+    assert len(ui('status')['missingTemplates'])==5
+    (factory/'thermal-other.conf').unlink()
+    print('OK: missing files across modes, placeholder, new factory file, repair')
     ui('apply',selected='factory')
     params=dict(source='config',file=chg,mode='factory')
     assert not ui('load',**params)['placeholder']

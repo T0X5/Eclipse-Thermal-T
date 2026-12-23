@@ -62,6 +62,46 @@ impl Context {
         }
         original.ok_or_else(|| "无法识别配置密钥".into())
     }
+    fn missing_templates(&self) -> Vec<String> {
+        let base = self.root.join(&self.device);
+        if self.device.is_empty()
+            || self.device.starts_with('.')
+            || self.device.contains('/')
+            || base.is_symlink()
+            || !base.is_dir()
+        {
+            return Vec::new();
+        }
+        let Ok(factory) = apply::factory_dir() else {
+            return Vec::new();
+        };
+        let mut missing = Vec::new();
+        for name in list_conf_files(&factory) {
+            if !crate::text::is_thermal_conf(&name) {
+                continue;
+            }
+            let mut gaps = MODES
+                .into_iter()
+                .filter(|mode| {
+                    let dir = base.join(mode);
+                    dir.is_symlink()
+                        || !dir
+                            .join(&name)
+                            .symlink_metadata()
+                            .is_ok_and(|m| m.is_file())
+                })
+                .peekable();
+            if gaps.peek().is_some()
+                && fs::read(factory.join(&name))
+                    .ok()
+                    .and_then(crate::rules::decode_config)
+                    .is_some()
+            {
+                missing.extend(gaps.map(|mode| format!("{mode}/{name}")));
+            }
+        }
+        missing
+    }
     fn templates_ready(&self) -> bool {
         let base = self.root.join(&self.device);
         !self.device.is_empty()
@@ -154,7 +194,7 @@ impl Context {
                     })
             });
         Ok(
-            json!({"needsRestore":locked || self.sys.read_dir().map_err(err)?.next().is_some(),"locked":locked,"ready":ready,"device":self.device,"mode":mode,"edited":edited}),
+            json!({"needsRestore":locked || self.sys.read_dir().map_err(err)?.next().is_some(),"locked":locked,"ready":ready,"missingTemplates":self.missing_templates(),"device":self.device,"mode":mode,"edited":edited}),
         )
     }
     fn lock(&self, change: Option<bool>) -> Res<Value> {

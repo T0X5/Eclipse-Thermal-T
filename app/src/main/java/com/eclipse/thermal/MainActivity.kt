@@ -191,7 +191,7 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
         AppDialog(
             onDismissRequest = later,
             title = { Text("本地模板有更新") },
-            text = { TemplateUpdateDetails() },
+            text = { TemplateUpdateDetails(vm.missingTemplates) },
             dismissButton = { DialogCancel(onClick = later) { Text("稍后再说") } },
             confirmButton = {
                 DialogConfirm(onClick = {

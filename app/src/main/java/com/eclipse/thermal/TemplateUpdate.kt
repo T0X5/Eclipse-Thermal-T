@@ -60,7 +60,7 @@ internal fun TemplateUpdateButton(vm: Dashboard) {
                     color = c.onSurface,
                 )
                 Text(
-                    "新增仅充电场景支持",
+                    if (vm.missingTemplates.isEmpty()) "新增仅充电场景支持" else "缺少 ${vm.missingTemplates.size} 个温控文件，点击查看",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.onSurfaceVariant,
                 )
@@ -76,7 +76,7 @@ internal fun TemplateUpdateButton(vm: Dashboard) {
 }
 
 @Composable
-internal fun TemplateUpdateDetails() {
+internal fun TemplateUpdateDetails(missing: List<String>) {
     val mi = LocalMi.current
     val c = MaterialTheme.colorScheme
     val tone = if (mi) MiuixTheme.colorScheme.primary else c.primary
@@ -93,8 +93,16 @@ internal fun TemplateUpdateDetails() {
         ) {
             Icon(remember { MiuixIcons.Symbol.SystemUpdate.toImageVector() }, null, Modifier.size(26.dp), tint = tone)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("新增仅充电场景支持", color = tone, style = MaterialTheme.typography.titleSmall)
-                Text("thermal-chg-only.conf", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                if (missing.isEmpty()) {
+                    Text("新增仅充电场景支持", color = tone, style = MaterialTheme.typography.titleSmall)
+                    Text("thermal-chg-only.conf", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text("缺少 ${missing.size} 个温控文件", color = tone, style = MaterialTheme.typography.titleSmall)
+                    missing.groupBy { it.substringBefore('/') }.forEach { (mode, paths) ->
+                        Text(modeNames[mode] ?: mode, style = MaterialTheme.typography.labelLarge)
+                        Text(paths.joinToString("\n") { it.substringAfter('/') }, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         }
         Text("重新生成会覆盖四套本地模板中的手动修改，当前温控模式不变。", style = MaterialTheme.typography.bodyMedium, color = c.onSurface)

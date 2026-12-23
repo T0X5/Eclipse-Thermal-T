@@ -144,8 +144,14 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         private set
     var showTemplateUpdate by mutableStateOf(false)
 
+    var missingTemplates by mutableStateOf(emptyList<String>())
+        private set
+
     fun noticeShown() {
-        prefs.edit { putInt("templateNotice", TEMPLATE_REVISION) }
+        prefs.edit {
+            putInt("templateNotice", TEMPLATE_REVISION)
+            putStringSet("missingNotice", missingTemplates.toSet())
+        }
     }
 
     suspend fun generateTemplates(fillMissing: Boolean = false) {
@@ -193,9 +199,17 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
 
     private fun acceptStatus(data: JSONObject) {
         ready = data.getBoolean("ready")
-        templateUpdate = ready && prefs.getInt("templateRevision", 0) < TEMPLATE_REVISION
+        val gaps = data.getJSONArray("missingTemplates")
+        missingTemplates = List(gaps.length()) { gaps.getString(it) }
+        val seen = prefs.getStringSet("missingNotice", emptySet()).orEmpty()
+        val newGap = missingTemplates.any { it !in seen }
+        if (!newGap && seen.size != missingTemplates.size) {
+            prefs.edit { putStringSet("missingNotice", missingTemplates.toSet()) }
+        }
+        templateUpdate = missingTemplates.isNotEmpty() ||
+            (ready && prefs.getInt("templateRevision", 0) < TEMPLATE_REVISION)
         if (!templateUpdate) showTemplateUpdate = false
-        else if (!conflict && prefs.getInt("templateNotice", 0) < TEMPLATE_REVISION) {
+        else if (!conflict && (newGap || prefs.getInt("templateNotice", 0) < TEMPLATE_REVISION)) {
             showTemplateUpdate = true
         }
         locked = data.getBoolean("locked")
