@@ -223,3 +223,29 @@ done
     ui('apply',selected='official',withStatus=True)
     assert not list(sysdir.iterdir()) and not ui('status')['locked']
     print('OK: factory missing/empty stops early, exact original copies, edited state and restore')
+    shutil.copy(fixture/'pro'/'thermal-normal.conf',factory/'thermal-normal.conf')
+    original=(source/chg).read_bytes()
+    (factory/chg).write_bytes(original)
+    assert not ui('status')['ready']
+    shutil.copytree(generated,stage)
+    ui('fillTemplates',stage=stage.name)
+    assert ui('status')['ready']
+    ui('apply',selected='factory')
+    params=dict(source='config',file=chg,mode='factory')
+    assert not ui('load',**params)['placeholder']
+    text=ui('load',raw=True,**params)['rawText']
+    assert text.encode()==original
+    normal_path=sysdir/'thermal-normal.conf'
+    normal_bytes=normal_path.read_bytes()
+    normal_path.write_bytes(b'bad')
+    ui('save',fail=True,where='sys',rawText=text,expectedText=text,**params)
+    assert (sysdir/chg).read_bytes()==original
+    normal_path.write_bytes(normal_bytes)
+    for _ in range(2):
+        changed=text+'polling\t2000\n'
+        ui('save',where='sys',rawText=changed,expectedText=text,**params)
+        assert ui('load',raw=True,**params)['rawText']==changed
+        assert (sysdir/chg).read_bytes()!=changed.encode()
+        text=changed
+    assert (factory/chg).read_bytes()==original and ui('status')['edited']
+    print('OK: chg-only template repair, plaintext load, key failure, encrypted resave')

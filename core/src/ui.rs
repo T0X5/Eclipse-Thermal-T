@@ -16,6 +16,13 @@ fn s<'a>(q: &'a Value, k: &str) -> &'a str {
 fn read(p: &Path) -> Res<Vec<u8>> {
     fs::read(p).map_err(|e| format!("{}: {e}", p.display()))
 }
+const CHG: &str = "thermal-chg-only.conf";
+fn editable(file: &str, bytes: Vec<u8>) -> Option<(Vec<u8>, Option<usize>)> {
+    if file == CHG && aes::is_conf_text(&bytes) {
+        return Some((bytes, None));
+    }
+    aes::decrypt_auto(&bytes).map(|(text, key)| (text, Some(key)))
+}
 struct Context {
     root: PathBuf,
     sys: PathBuf,
@@ -47,7 +54,16 @@ impl Context {
             _ => Err("来源无效".into()),
         }
     }
+    fn save_key(&self, dir: &Path, file: &str, original: Option<usize>) -> Res<usize> {
+        if file == CHG && (self.mode == "factory" || original.is_none()) {
+            return aes::decrypt_auto(&read(&dir.join(crate::rules::NORMAL))?)
+                .map(|(_, key)| key)
+                .ok_or_else(|| "无法识别 thermal-normal.conf 的密钥，已取消保存".into());
+        }
+        original.ok_or_else(|| "无法识别配置密钥".into())
+    }
     fn templates_ready(&self) -> bool {
+        let needs_chg = apply::factory_dir().is_ok_and(|dir| dir.join(CHG).is_file());
         let base = self.root.join(&self.device);
         !self.device.is_empty()
             && !self.device.starts_with('.')
@@ -56,6 +72,7 @@ impl Context {
             && MODES.iter().all(|mode| {
                 let dir = base.join(mode);
                 !dir.is_symlink()
+                    && (!needs_chg || dir.join(CHG).symlink_metadata().is_ok_and(|m| m.is_file()))
                     && dir
                         .join("thermal-normal.conf")
                         .symlink_metadata()
@@ -193,13 +210,14 @@ impl Context {
             };
             let src = self.source(q)?;
             let original = read(&src.join(file))?;
-            let (before, idx) = aes::decrypt_auto(&original).ok_or("源配置不可读，已取消保存")?;
+            let (before, idx) = editable(file, original).ok_or("源配置不可读，已取消保存")?;
             if let Some(expected) = q["expectedText"].as_str() {
                 if before != expected.as_bytes() {
                     return Err("源配置已变更，请重新读取后再保存".into());
                 }
             }
-            Some(aes::encrypt(text.as_bytes(), idx))
+            let key = self.save_key(&src, file, idx)?;
+            Some(aes::encrypt(text.as_bytes(), key))
         };
         let mut result = json!({"sys":null,"mod":null,"hit":0});
         let mut hit = 0;
@@ -233,15 +251,16 @@ impl Context {
                         {
                             continue;
                         }
-                        let path = dir.join(name);
-                        let Some((plain, idx)) = aes::decrypt_auto(&read(&path)?) else {
+                        let path = dir.join(&name);
+                        let Some((plain, idx)) = editable(&name, read(&path)?) else {
                             continue;
                         };
                         let (next, found) =
                             frequency::rewrite_rules(&String::from_utf8_lossy(&plain), rules);
                         hit += usize::from(found);
                         if plain != next.as_bytes() {
-                            store(path, &aes::encrypt(next.as_bytes(), idx))?;
+                            let key = self.save_key(dir, &name, idx)?;
+                            store(path, &aes::encrypt(next.as_bytes(), key))?;
                         }
                     }
                 }
@@ -420,7 +439,7 @@ impl Context {
             }
             "load" if !file.is_empty() => {
                 let bytes = read(&self.source(q)?.join(file))?;
-                let plain = aes::decrypt_auto(&bytes);
+                let plain = editable(file, bytes);
                 if q["raw"].as_bool() == Some(true) {
                     let (contents, _) = plain.ok_or("配置不可读，已阻止覆盖")?;
                     return Ok(
