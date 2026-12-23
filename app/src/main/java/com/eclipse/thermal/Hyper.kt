@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent as MiRow
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiButtons
 import top.yukonga.miuix.kmp.basic.Card as MiCard
@@ -316,6 +317,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
                 }
             }
         }
+        TemplateUpdateButton(vm)
         for (row in 0..1) Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -410,24 +412,53 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AppSheet(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    if (LocalMi.current)
+internal fun AppSheet(
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.(finish: (() -> Unit) -> Unit) -> Unit,
+) {
+    // Keep the host composed until its native exit completes. The first action wins.
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var finished by remember { mutableStateOf(false) }
+    fun complete() {
+        if (finished) return
+        finished = true
+        (pending ?: onDismissRequest).invoke()
+    }
+    if (LocalMi.current) {
+        fun finish(action: () -> Unit) {
+            if (pending == null) pending = action
+        }
         WindowBottomSheet(
             cornerRadius = MiCorners.sheet,
-            show = true,
-            onDismissRequest = onDismissRequest,
+            show = pending == null,
+            onDismissRequest = { finish(onDismissRequest) },
+            onDismissFinished = ::complete,
             insideMargin = DpSize(0.dp, 12.dp),
         ) {
             CompositionLocalProvider(LocalContentColor provides MiuixTheme.colorScheme.onSurface) {
-                Column(Modifier.fillMaxWidth(), content = content)
+                Column(Modifier.fillMaxWidth()) { content(::finish) }
             }
         }
-    else
-        ModalBottomSheet(
-            onDismissRequest = onDismissRequest,
-            sheetState = expandedSheetState(),
-            content = content,
-        )
+    } else {
+        val state = expandedSheetState()
+        val scope = rememberCoroutineScope()
+        fun finish(action: () -> Unit) {
+            if (pending != null || finished) return
+            pending = action
+            scope.launch {
+                try {
+                    state.hide()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    pending = null
+                    throw e
+                }
+                if (!state.isVisible) complete() else pending = null
+            }
+        }
+        ModalBottomSheet(onDismissRequest = ::complete, sheetState = state) {
+            content(::finish)
+        }
+    }
 }
 
 private val LocalButtonWidth = compositionLocalOf<Modifier> { Modifier }
@@ -546,13 +577,14 @@ internal fun MiOption(label: String, active: Boolean, pick: () -> Unit) {
 
 @Composable
 internal fun MiPopup(
+    expanded: Boolean,
     names: List<String>,
     end: Boolean,
     dismiss: () -> Unit,
     select: (Int) -> Unit,
 ) {
     top.yukonga.miuix.kmp.window.WindowListPopup(
-        show = true,
+        show = expanded,
         alignment =
             if (end) top.yukonga.miuix.kmp.basic.PopupPositionProvider.Align.End
             else top.yukonga.miuix.kmp.basic.PopupPositionProvider.Align.Start,

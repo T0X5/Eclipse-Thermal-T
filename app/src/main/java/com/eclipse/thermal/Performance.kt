@@ -1000,12 +1000,12 @@ private fun CoresSheet(draft: PerfDraft, close: () -> Unit, save: (Set<Int>, Tie
         picked.isEmpty() ||
             (picked.size < total && (milli(t.clr) ?: Int.MAX_VALUE) < (milli(t.trig) ?: 0))
     if (LocalMi.current) {
-        AppSheet(onDismissRequest = close) {
+        AppSheet(onDismissRequest = close) { finish ->
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                MiSheetHeader("高温停用核心", close)
+                MiSheetHeader("高温停用核心") { finish(close) }
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1105,13 +1105,13 @@ private fun CoresSheet(draft: PerfDraft, close: () -> Unit, save: (Set<Int>, Tie
                         }
                 }
                 ActionButton("保存", valid, Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                    save(picked, t)
+                    finish { save(picked, t) }
                 }
             }
         }
         return
     }
-    AppSheet(onDismissRequest = close) {
+    AppSheet(onDismissRequest = close) { finish ->
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -1126,7 +1126,7 @@ private fun CoresSheet(draft: PerfDraft, close: () -> Unit, save: (Set<Int>, Tie
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
-                TextButton(onClick = close) { Text("取消") }
+                TextButton(onClick = { finish(close) }) { Text("取消") }
             }
             Text(
                 if (total == 0) "未读取到核心" else "点选要停用的核心，降温后自动恢复。至少保留一核。",
@@ -1195,7 +1195,7 @@ private fun CoresSheet(draft: PerfDraft, close: () -> Unit, save: (Set<Int>, Tie
                 enabled = valid,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             ) {
-                save(picked, t)
+                finish { save(picked, t) }
             }
         }
     }

@@ -22,6 +22,15 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 @Composable
+internal fun TemplateUpdateButton(vm: Dashboard) {
+    if (vm.templateUpdate && vm.linked && !vm.conflict) {
+        ActionButton("模板有更新 · 查看", !vm.busy, Modifier.fillMaxWidth(), primary = false) {
+            vm.showTemplateUpdate = true
+        }
+    }
+}
+
+@Composable
 internal fun Home(vm: Dashboard) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -153,6 +162,7 @@ internal fun Home(vm: Dashboard) {
                 }
             }
         }
+        TemplateUpdateButton(vm)
         if (vm.conflict && vm.linked)
             Surface(color = colors.tertiaryContainer, shape = RoundedCornerShape(22.dp)) {
                 Text("检测到 Eclipse 模块，当前只读。若要改用独立版，请先停用模块并重启。", Modifier.padding(16.dp))

@@ -154,7 +154,7 @@ internal fun ConfigFilePicker(
     val searchIcon = remember { MiuixIcons.Symbol.Search.toImageVector(weight = 500f) }
     val fileIcon = remember { MiuixIcons.Symbol.Document.toImageVector(weight = 480f) }
     val check = remember { MiuixIcons.Symbol.Ok.toImageVector(weight = 620f) }
-    AppSheet(onDismissRequest = close) {
+    AppSheet(onDismissRequest = close) { finish ->
         Column(
             Modifier.fillMaxWidth()
                 .imePadding()
@@ -162,7 +162,7 @@ internal fun ConfigFilePicker(
                 .padding(bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            MiSheetHeader(if (performance) "编辑范围" else "选择配置文件", close)
+            MiSheetHeader(if (performance) "编辑范围" else "选择配置文件") { finish(close) }
             TextField(
                 state = query,
                 modifier = Modifier.fillMaxWidth(),
@@ -180,7 +180,7 @@ internal fun ConfigFilePicker(
                     )
                 },
             )
-            key(source, scene, filter) {
+            key(filter) {
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 430.dp)
                 ) {
@@ -238,7 +238,7 @@ internal fun ConfigFilePicker(
                                                 )
                                         },
                                         insideMargin = PaddingValues(18.dp, 13.dp),
-                                        onClick = { pick("") },
+                                        onClick = { finish { pick("") } },
                                     )
                                 }
                             }
@@ -249,7 +249,7 @@ internal fun ConfigFilePicker(
                         val shape = MiCorners.group(i, results.lastIndex)
                         BasicComponent(
                             modifier = Modifier.clip(shape).background(c.surfaceContainer),
-                            onClick = { pick(name) },
+                            onClick = { finish { pick(name) } },
                             insideMargin = PaddingValues(18.dp, 13.dp),
                             startAction = {
                                 Icon(

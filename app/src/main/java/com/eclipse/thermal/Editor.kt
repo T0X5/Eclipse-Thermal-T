@@ -156,6 +156,7 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
     var saving by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var jump by remember { mutableStateOf(false) }
+    var headers by remember { mutableStateOf(emptyList<Pair<String, Int>>()) }
     val searchState = rememberTextFieldState()
     var warning by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -374,6 +375,7 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
                                         focus.clearFocus()
                                         editor?.clearFocus()
                                         keyboard?.hide()
+                                        headers = editor?.sectionHeaders().orEmpty()
                                         jump = true
                                     },
                                     enabled = doc != null && !busy,
@@ -381,51 +383,49 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
                                 ) {
                                     Text("区域  ▾")
                                 }
-                                if (jump) {
-                                    val headers = editor?.sectionHeaders().orEmpty()
-                                    if (miEditor)
-                                        MiPopup(
-                                            headers.map { it.first },
-                                            false,
-                                            { jump = false },
-                                        ) { idx ->
-                                            jump = false
-                                            locate(headers[idx].second)
+                                if (miEditor)
+                                    MiPopup(
+                                        jump,
+                                        headers.map { it.first },
+                                        false,
+                                        { jump = false },
+                                    ) { idx ->
+                                        jump = false
+                                        locate(headers[idx].second)
+                                    }
+                                else
+                                    DropdownMenu(
+                                        expanded = jump,
+                                        onDismissRequest = { jump = false },
+                                        modifier =
+                                            Modifier.widthIn(max = 300.dp)
+                                                .heightIn(max = 248.dp),
+                                    ) {
+                                        if (headers.isEmpty())
+                                            DropdownMenuItem(
+                                                text = { Text("没有区域标题") },
+                                                enabled = false,
+                                                onClick = {},
+                                            )
+                                        headers.forEach { (name, pos) ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        name,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        style =
+                                                            MaterialTheme.typography.bodyMedium,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    jump = false
+                                                    locate(pos)
+                                                },
+                                            )
                                         }
-                                    else
-                                        DropdownMenu(
-                                            expanded = true,
-                                            onDismissRequest = { jump = false },
-                                            modifier =
-                                                Modifier.widthIn(max = 300.dp)
-                                                    .heightIn(max = 248.dp),
-                                        ) {
-                                            if (headers.isEmpty())
-                                                DropdownMenuItem(
-                                                    text = { Text("没有区域标题") },
-                                                    enabled = false,
-                                                    onClick = {},
-                                                )
-                                            headers.forEach { (name, pos) ->
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            name,
-                                                            fontFamily = FontFamily.Monospace,
-                                                            style =
-                                                                MaterialTheme.typography.bodyMedium,
-                                                            maxLines = 2,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        jump = false
-                                                        locate(pos)
-                                                    },
-                                                )
-                                            }
-                                        }
-                                }
+                                    }
                             }
                             Text(
                                 "$lines 行",
@@ -516,7 +516,7 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
                                     }
                                 }
                                 if (miEditor) {
-                                    if (more) MiPopup(options, true, { more = false }, ::select)
+                                    MiPopup(more, options, true, { more = false }, ::select)
                                 } else
                                     DropdownMenu(
                                         expanded = more,

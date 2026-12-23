@@ -185,6 +185,26 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
         }
     }
     BackHandler(active && page != 0) { go(0) }
+    if (active && vm.showTemplateUpdate && vm.linked && !vm.busy && !vm.conflict && !dirty) {
+        LaunchedEffect(Unit) { vm.noticeShown() }
+        val later = { vm.showTemplateUpdate = false }
+        AppDialog(
+            onDismissRequest = later,
+            title = { Text("本地模板有更新") },
+            text = { Text("新版支持处理 thermal-chg-only.conf。重新生成会覆盖四套本地模板及其手动修改，不会切换当前模式。也可以稍后在温控页更新。") },
+            dismissButton = { DialogCancel(onClick = later) { Text("稍后再说") } },
+            confirmButton = {
+                DialogConfirm(onClick = {
+                    later()
+                    vm.work {
+                        vm.generateTemplates()
+                        vm.refresh()
+                        vm.message = "已更新四套本地模板"
+                    }
+                }) { Text("重新生成") }
+            },
+        )
+    }
     if (pendingPage >= 0)
         AppDialog(
             onDismissRequest = { pendingPage = -1 },

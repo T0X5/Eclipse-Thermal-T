@@ -234,7 +234,7 @@ internal fun Tools(vm: Dashboard, openTheme: () -> Unit, openAbout: () -> Unit) 
                                     vm.message = "锁定偏好已更新"
                                 }
                                 "生成" -> {
-                                    vm.api.prepare()
+                                    vm.generateTemplates()
                                     vm.refresh()
                                     vm.message = "已生成四套模板"
                                 }

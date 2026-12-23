@@ -243,7 +243,11 @@ internal fun Management(vm: Dashboard, enabled: Boolean, confirm: (String) -> Un
             SettingRow(
                 2,
                 "本地模板",
-                if (vm.ready) "从原厂配置重新生成四套模板" else "从原厂配置生成四套模板",
+                when {
+                    vm.templateUpdate -> "模板有更新 · 重新生成将覆盖本地编辑"
+                    vm.ready -> "从原厂配置重新生成四套模板"
+                    else -> "从原厂配置生成四套模板"
+                },
                 enabled,
                 actionLabel = if (vm.ready) "重新生成" else "生成",
             ) {

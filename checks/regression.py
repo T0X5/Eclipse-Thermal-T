@@ -226,10 +226,7 @@ done
     shutil.copy(fixture/'pro'/'thermal-normal.conf',factory/'thermal-normal.conf')
     original=(source/chg).read_bytes()
     (factory/chg).write_bytes(original)
-    assert not ui('status')['ready']
-    shutil.copytree(generated,stage)
-    ui('fillTemplates',stage=stage.name)
-    assert ui('status')['ready']
+    assert ui('status')['ready'] and not (mod/'dali'/'pro'/chg).exists()
     ui('apply',selected='factory')
     params=dict(source='config',file=chg,mode='factory')
     assert not ui('load',**params)['placeholder']
@@ -248,4 +245,4 @@ done
         assert (sysdir/chg).read_bytes()!=changed.encode()
         text=changed
     assert (factory/chg).read_bytes()==original and ui('status')['edited']
-    print('OK: chg-only template repair, plaintext load, key failure, encrypted resave')
+    print('OK: optional chg-only, plaintext load, key failure, encrypted resave')

@@ -9,6 +9,9 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
+// 仅在生成规则变化时递增，独立于 APK 版本。
+private const val TEMPLATE_REVISION = 1
+
 class Dashboard(app: Application) : AndroidViewModel(app) {
     val api = Api(app)
     var marketName by mutableStateOf("${Build.BRAND} · ${Build.DEVICE.uppercase()}")
@@ -137,6 +140,21 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
     var linked by mutableStateOf(false)
     var conflict by mutableStateOf(false)
     var ready by mutableStateOf(false)
+    var templateUpdate by mutableStateOf(false)
+        private set
+    var showTemplateUpdate by mutableStateOf(false)
+
+    fun noticeShown() {
+        prefs.edit { putInt("templateNotice", TEMPLATE_REVISION) }
+    }
+
+    suspend fun generateTemplates(fillMissing: Boolean = false) {
+        api.prepare(fillMissing)
+        prefs.edit { putInt("templateRevision", TEMPLATE_REVISION) }
+        templateUpdate = false
+        showTemplateUpdate = false
+    }
+
     var needsRestore by mutableStateOf(false)
         private set
 
@@ -175,6 +193,11 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
 
     private fun acceptStatus(data: JSONObject) {
         ready = data.getBoolean("ready")
+        templateUpdate = ready && prefs.getInt("templateRevision", 0) < TEMPLATE_REVISION
+        if (!templateUpdate) showTemplateUpdate = false
+        else if (!conflict && prefs.getInt("templateNotice", 0) < TEMPLATE_REVISION) {
+            showTemplateUpdate = true
+        }
         locked = data.getBoolean("locked")
         needsRestore = data.getBoolean("needsRestore")
         mode = data.getString("mode")
@@ -227,7 +250,7 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
             var success = false
             try {
                 if (!ready && id != "official" && id != "factory") {
-                    api.prepare(fillMissing = true)
+                    generateTemplates(fillMissing = true)
                 }
                 val status =
                     api.call("apply", JSONObject().put("selected", id).put("withStatus", true))

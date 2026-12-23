@@ -63,7 +63,6 @@ impl Context {
         original.ok_or_else(|| "无法识别配置密钥".into())
     }
     fn templates_ready(&self) -> bool {
-        let needs_chg = apply::factory_dir().is_ok_and(|dir| dir.join(CHG).is_file());
         let base = self.root.join(&self.device);
         !self.device.is_empty()
             && !self.device.starts_with('.')
@@ -72,7 +71,6 @@ impl Context {
             && MODES.iter().all(|mode| {
                 let dir = base.join(mode);
                 !dir.is_symlink()
-                    && (!needs_chg || dir.join(CHG).symlink_metadata().is_ok_and(|m| m.is_file()))
                     && dir
                         .join("thermal-normal.conf")
                         .symlink_metadata()

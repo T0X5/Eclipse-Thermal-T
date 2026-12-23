@@ -124,7 +124,7 @@ internal fun MaterialPicker(
 ) {
     val c = MaterialTheme.colorScheme
     val filter = query.text.toString().trim()
-    AppSheet(onDismissRequest = close) {
+    AppSheet(onDismissRequest = close) { finish ->
         Column(
             Modifier.fillMaxWidth()
                 .imePadding()
@@ -139,7 +139,7 @@ internal fun MaterialPicker(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
-                TextButton(onClick = close) { Text("取消") }
+                TextButton(onClick = { finish(close) }) { Text("取消") }
             }
             TextField(
                 state = query,
@@ -179,7 +179,7 @@ internal fun MaterialPicker(
                         }
                 },
             )
-            key(source, scene, filter) {
+            key(filter) {
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 460.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -213,7 +213,7 @@ internal fun MaterialPicker(
                     if (performance && !names.isNullOrEmpty() && filter.isEmpty())
                         item(key = "batch") {
                             Surface(
-                                onClick = { pick("") },
+                                onClick = { finish { pick("") } },
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp),
                                 shape = RoundedCornerShape(24.dp),
                                 color =
@@ -245,7 +245,7 @@ internal fun MaterialPicker(
                         val bottom = if (i == results.lastIndex) 24.dp else 6.dp
                         Surface(
                             selected = active,
-                            onClick = { pick(name) },
+                            onClick = { finish { pick(name) } },
                             shape = RoundedCornerShape(top, top, bottom, bottom),
                             color = if (active) c.primaryContainer else c.surfaceContainerHigh,
                         ) {

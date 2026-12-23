@@ -104,7 +104,7 @@ fun Pick(
         val filtered =
             remember(options, query) { options.filter { it.second.contains(query.trim(), true) } }
         val state = rememberLazyListState(maxOf(0, options.indexOfFirst { it.first == value } - 1))
-        AppSheet(onDismissRequest = { show = false }) {
+        AppSheet(onDismissRequest = { show = false }) { finish ->
             Column(
                 Modifier.fillMaxWidth()
                     .padding(horizontal = 18.dp)
@@ -119,7 +119,7 @@ fun Pick(
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                     )
-                    TextButton(onClick = { show = false }) { Text("取消") }
+                    TextButton(onClick = { finish { show = false } }) { Text("取消") }
                 }
                 if (options.size > 6 && LocalMi.current) {
                     val search =
@@ -167,14 +167,18 @@ fun Pick(
                     items(filtered) { (id, title) ->
                         if (LocalMi.current)
                             MiOption(title, id == value) {
-                                show = false
-                                onPick(id)
+                                finish {
+                                    show = false
+                                    onPick(id)
+                                }
                             }
                         else
                             Surface(
                                 onClick = {
-                                    show = false
-                                    onPick(id)
+                                    finish {
+                                        show = false
+                                        onPick(id)
+                                    }
                                 },
                                 shape = RoundedCornerShape(16.dp),
                                 color =

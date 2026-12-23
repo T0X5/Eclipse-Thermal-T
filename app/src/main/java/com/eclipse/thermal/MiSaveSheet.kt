@@ -38,7 +38,7 @@ internal fun MiSaveSheet(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
 ) {
-    AppSheet(onDismissRequest = onDismiss) {
+    AppSheet(onDismissRequest = onDismiss) { finish ->
         val c = MiuixTheme.colorScheme
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
             Column(
@@ -103,8 +103,8 @@ internal fun MiSaveSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val button = Modifier.weight(1f).heightIn(min = 50.dp)
-                ActionButton("取消", true, button, primary = false, click = onDismiss)
-                ActionButton("保存", true, button, click = onSave)
+                ActionButton("取消", true, button, primary = false, click = { finish(onDismiss) })
+                ActionButton("保存", true, button, click = { finish(onSave) })
             }
         }
     }
