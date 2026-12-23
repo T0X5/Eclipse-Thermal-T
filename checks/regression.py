@@ -44,6 +44,7 @@ done
         if mode=='official':
             ui('lock',enabled=True)
             (sysdir/'.extra').write_text('hidden')
+            (sysdir/'thermal.current.ini').write_bytes(b'local_cool\n')
         result=ui('apply',selected=mode,withStatus=True)
         assert result['mode']==mode and result['service']=='running' and not result['edited']
         if mode=='official':
@@ -51,6 +52,7 @@ done
             assert ui('status')['mode']=='official' and (mod/'thermal_lock').read_text().strip()=='0'
             assert (root/'attrs').read_text().splitlines()[-1]=='-i'
             assert next(mod.glob('restore-*/.extra')).read_text()=='hidden'
+            assert next(mod.glob('restore-*/thermal.current.ini')).read_bytes()==b'local_cool\n'
             other=next(mod.glob('restore-*/untouched/foreign.conf'))
             (sysdir/'files.ini').write_text('official\n')
             assert ui('status')['needsRestore']
