@@ -5,6 +5,43 @@ use std::path::Path;
 fn read(p: impl AsRef<Path>) -> String {
     fs::read_to_string(p).unwrap_or_default()
 }
+fn field_in_section(text: &str, section_key: &str, field: &str) -> Option<String> {
+    let mut active = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            let section = &trimmed[1..trimmed.len() - 1];
+            active = section.to_ascii_uppercase().contains(&section_key.to_ascii_uppercase());
+            continue;
+        }
+        if active {
+            let mut parts = trimmed.split_whitespace();
+            let Some(key) = parts.next() else { continue };
+            if key.eq_ignore_ascii_case(field) {
+                if let Some(value) = parts.next() {
+                    return Some(value.to_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn official_ttj_sensor() -> Option<String> {
+    let dir = crate::apply::factory_dir().ok()?;
+    let decoded = |name: &str| {
+        let bytes = fs::read(dir.join(name)).ok()?;
+        let (lines, _) = crate::rules::decode_config(bytes)?;
+        Some(lines.to_text())
+    };
+    decoded("thermal-nolimits.conf")
+        .and_then(|text| field_in_section(&text, "DYNAMIC-TTJ", "sensor"))
+        .or_else(|| {
+            let normal = decoded("thermal-normal.conf")?;
+            field_in_section(&normal, "BOOST_LIMIT", "sensor")
+        })
+}
+
 fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
@@ -91,7 +128,9 @@ pub fn hardware() -> Value {
         &read("/proc/gpufreqv2/stack_working_opp_table"),
         &read("/sys/class/kgsl/kgsl-3d0/devfreq/available_frequencies")
     ));
-    json!({"clusters":clusters,"cores":cores,"lists":lists})
+    let ttj_available = Path::new("/sys/class/thermal/thermal_message/dynamic_tj").exists();
+    let ttj_sensor = official_ttj_sensor();
+    json!({"clusters":clusters,"cores":cores,"lists":lists,"ttjAvailable":ttj_available,"ttjSensor":ttj_sensor})
 }
 
 pub fn matches_scene(name: &str, scene: &str) -> bool {
@@ -116,6 +155,7 @@ pub(crate) struct Rule {
     trig: String,
     clr: String,
     target: String,
+    sensor: Option<String>,
 }
 
 fn number(v: &Value, error: String) -> Result<String, String> {
@@ -195,6 +235,7 @@ fn rules(req: &Value) -> Result<Vec<Rule>, String> {
         cores.dedup();
         out.push(Rule {
             section: "MONITOR-CCC".into(),
+            sensor: None,
             device: Some(
                 cores
                     .iter()
@@ -207,6 +248,20 @@ fn rules(req: &Value) -> Result<Vec<Rule>, String> {
             target: vec!["1"; cores.len()].join("+"),
         });
     }
+    if let Some(ttj) = req.get("ttj").and_then(Value::as_u64) {
+        if !(60..=105).contains(&ttj) || !(ttj - 60).is_multiple_of(5) {
+            return Err("TTJ 温度必须在 60–105°C 范围内且以 5°C 为步进".into());
+        }
+        let sensor = official_ttj_sensor().ok_or("未能从官方 thermal-nolimits.conf 的 DYNAMIC-TTJ 或 thermal-normal.conf 的 BOOST_LIMIT 读取 sensor")?;
+        out.push(Rule {
+            section: "MONITOR-DYNAMIC-TTJ".into(),
+            sensor: Some(sensor.to_owned()),
+            trig: "10000".into(),
+            clr: "8000".into(),
+            target: (ttj * 1000).to_string(),
+            ..Default::default()
+        });
+    }
     if out.is_empty() {
         return Err("请至少选择一项限制".into());
     }
@@ -216,7 +271,9 @@ fn rules(req: &Value) -> Result<Vec<Rule>, String> {
 pub const SUPPORTED: [&str; 2] = ["cool", "pro"];
 
 pub fn validate(req: &Value) -> Result<Vec<Rule>, String> {
-    if !SUPPORTED.contains(&req["mode"].as_str().unwrap_or_default()) {
+    let mode = req["mode"].as_str().unwrap_or_default();
+    let ttj_only = req.get("ttj").is_some() && req["conf"].as_object().is_none_or(|c| c.is_empty()) && req["ccc"].is_null();
+    if !SUPPORTED.contains(&mode) && !ttj_only {
         return Err("当前模式不支持频率限制".into());
     }
     if !matches!(req["where"].as_str(), Some("sys" | "mod" | "both")) {
@@ -253,6 +310,19 @@ fn field(out: &mut String, k: &str, v: &str) {
 
 fn emit(out: &mut String, block: &[&str], r: &Rule) {
     let has = |k: &str| block.iter().any(|s| key(s) == k);
+    if r.section == "MONITOR-DYNAMIC-TTJ" {
+        let mut target_written = false;
+        for row in block {
+            if key(row) == "target" {
+                field(out, "target", &r.target);
+                target_written = true;
+            } else {
+                line(out, row);
+            }
+        }
+        if !target_written { field(out, "target", &r.target); }
+        return;
+    }
     let missing = |out: &mut String| {
         if !has("trig") {
             field(out, "trig", &r.trig);
@@ -265,6 +335,9 @@ fn emit(out: &mut String, block: &[&str], r: &Rule) {
     for s in block {
         match (key(s), r.device.as_deref()) {
             ("device", Some(d)) => field(out, "device", d),
+            ("sensor", _) if r.sensor.is_some() => {
+                field(out, "sensor", r.sensor.as_deref().unwrap());
+            }
             ("sensor", Some(d)) if !device_written => {
                 device_written = true;
                 line(out, s);
@@ -315,6 +388,20 @@ pub fn rewrite_rules(text: &str, rules: &[Rule]) -> (String, bool) {
             for s in block {
                 line(&mut out, s);
             }
+        }
+    }
+    if let Some(r) = rules.iter().find(|r| r.section == "MONITOR-DYNAMIC-TTJ") {
+        if !text.to_ascii_uppercase().contains("[MONITOR-DYNAMIC-TTJ]") {
+            line(&mut out, "\n[MONITOR-DYNAMIC-TTJ]");
+            field(&mut out, "algo_type", "monitor");
+            field(&mut out, "sensor", r.sensor.as_deref().unwrap_or(""));
+            field(&mut out, "device", "dynamic_ttj");
+            field(&mut out, "polling", "2000");
+            field(&mut out, "trig", "10000");
+            field(&mut out, "clr", "8000");
+            field(&mut out, "target", &r.target);
+            line(&mut out, "repeat 1");
+            hit = true;
         }
     }
     if !ccc_seen {
@@ -410,4 +497,41 @@ mod tests {
         req["file"] = json!("../a.conf");
         assert!(validate(&req).is_err());
     }
+    #[test]
+    fn ttj_sensor_scans_past_other_fields_in_section() {
+        let text = "[NOLIMITS-MONITOR-DYNAMIC-TTJ]\nalgo_type\tmonitor\ndevice\tdynamic_ttj\npolling\t2000\nsensor\tSENSOR_AFTER_FIELDS\n";
+        assert_eq!(field_in_section(text, "DYNAMIC-TTJ", "sensor").as_deref(), Some("SENSOR_AFTER_FIELDS"));
+    }
+
+    #[test]
+    fn ttj_sensor_prefers_nolimits_then_boost_limit() {
+        let no = "[NOLIMITS-MONITOR-DYNAMIC-TTJ]\nalgo_type\tmonitor\nsensor\tSENSOR_FROM_NOLIMITS\ndevice\tdynamic_ttj\n";
+        assert_eq!(field_in_section(no, "DYNAMIC-TTJ", "sensor").as_deref(), Some("SENSOR_FROM_NOLIMITS"));
+        let normal = "[MONITOR-BOOST_LIMIT]\nalgo_type\tmonitor\nsensor\tSENSOR_FROM_BOOST\ndevice\tboost_limit\n";
+        assert_eq!(field_in_section(normal, "BOOST_LIMIT", "sensor").as_deref(), Some("SENSOR_FROM_BOOST"));
+    }
+
+    #[test]
+    fn ttj_rewrite_only_changes_existing_target() {
+        let source = "[MONITOR-DYNAMIC-TTJ]\nalgo_type\tmonitor\nsensor\tMY_SENSOR\ndevice\tdynamic_ttj\npolling\t2000\ntrig\t10000\nclr\t8000\ntarget\t95000\nrepeat 1\n";
+        let rule = Rule { section: "MONITOR-DYNAMIC-TTJ".into(), sensor: Some("OTHER".into()), target: "85000".into(), ..Default::default() };
+        let (next, hit) = rewrite_rules(source, &[rule]);
+        assert!(hit);
+        assert!(next.contains("sensor\tMY_SENSOR"));
+        assert!(next.contains("target\t85000"));
+        assert!(!next.contains("target\t95000"));
+        assert_eq!(next.matches("[MONITOR-DYNAMIC-TTJ]").count(), 1);
+    }
+
+    #[test]
+    fn ttj_missing_section_appends_complete_block() {
+        let rule = Rule { section: "MONITOR-DYNAMIC-TTJ".into(), sensor: Some("MY_SENSOR".into()), target: "105000".into(), ..Default::default() };
+        let (next, hit) = rewrite_rules("[MONITOR-X]\ntarget\t1\n", &[rule]);
+        assert!(hit);
+        assert!(next.contains("[MONITOR-DYNAMIC-TTJ]"));
+        assert!(next.contains("sensor\tMY_SENSOR"));
+        assert!(next.contains("device\tdynamic_ttj"));
+        assert!(next.contains("repeat 1"));
+    }
+
 }

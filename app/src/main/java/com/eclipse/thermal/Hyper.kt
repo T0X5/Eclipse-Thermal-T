@@ -411,6 +411,29 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
             ) {
                 MiText(vm.factoryActionLabel(), color = c.onSurface, fontSize = 16.sp)
             }
+            MiRow(
+                enabled = enabled,
+                onClick = {
+                    vm.work {
+                        val result = vm.api.call("removeChargeControl") as org.json.JSONObject
+                        val sections = result.optInt("sections", 0)
+                        vm.refresh()
+                        vm.message = if (sections == 0) "没有找到 MONITOR-BAT 或 SIC-BAT，无需修改" else "已移除 $sections 个充电调控段"
+                    }
+                },
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                startAction = {
+                    MiIcon(
+                        remember { MiuixIcons.Symbol.TemperatureConversion.toImageVector(weight = 620f) },
+                        null,
+                        Modifier.padding(end = 10.dp).size(20.dp),
+                        tint = c.primary,
+                    )
+                },
+                endActions = { MiNext() },
+            ) {
+                MiText("去除充电调控", color = c.onSurface, fontSize = 16.sp)
+            }
         }
     }
 }

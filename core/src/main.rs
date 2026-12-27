@@ -143,10 +143,12 @@ fn cmd_directory(args: &[String], encrypt: bool) -> i32 {
                 continue;
             }
         };
-        let (data, key) = match (encrypt, aes::decrypt_auto(&bytes)) {
+        let decoded = aes::decrypt_auto(&bytes);
+        let (data, key) = match (encrypt, decoded) {
             (true, Some((_, key))) => (bytes, key),
             (true, None) => (aes::encrypt(&bytes, default_key), default_key),
             (false, Some(result)) => result,
+            (false, None) if name == "thermal-chg-only.conf" && aes::is_conf_text(&bytes) => (bytes, default_key),
             (false, None) => {
                 eprintln!("eclipse: {} 无法解密", name);
                 fail += 1;

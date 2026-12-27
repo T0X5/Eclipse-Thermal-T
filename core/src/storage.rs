@@ -33,7 +33,6 @@ pub fn command(cmd: &str, args: &[&str], paths: &[PathBuf]) -> Result<(), String
     }
 }
 
-// 同目录临时文件，写满并设置权限后才替换；不跟随目标符号链接。
 pub fn replace(path: &Path, data: &[u8], mode: u32) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     if path.is_symlink() {

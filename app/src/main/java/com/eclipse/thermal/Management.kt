@@ -112,13 +112,14 @@ private fun ManagementIcon(kind: Int) {
 }
 
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     kind: Int,
     title: String,
     note: String,
     enabled: Boolean,
     checked: Boolean? = null,
     actionLabel: String = "",
+    leadingIcon: @Composable () -> Unit = { ManagementIcon(kind) },
     click: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -163,7 +164,7 @@ private fun SettingRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ManagementIcon(kind)
+            leadingIcon()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     title,

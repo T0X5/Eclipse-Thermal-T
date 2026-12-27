@@ -13,8 +13,8 @@ private const val moduleEnabled =
 private const val guard =
     "if $moduleEnabled; then echo '请先停用 Eclipse 模块并重启，再使用独立版写入' >&2; exit 4; fi"
 private val gate = Mutex()
-private val writes = setOf("apply", "save", "frequency", "lock", "batch", "fillTemplates")
-private val invalidateHardware = setOf("frequency", "apply", "save", "status")
+private val writes = setOf("apply", "save", "frequency", "lock", "batch", "fillTemplates", "removeChargeControl")
+private val invalidateHardware = setOf("frequency", "apply", "save", "status", "removeChargeControl")
 
 class Api(context: Context) {
     private val bin = context.applicationInfo.nativeLibraryDir + "/libeclipse.so"

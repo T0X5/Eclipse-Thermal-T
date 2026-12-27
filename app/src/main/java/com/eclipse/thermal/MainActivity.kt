@@ -157,7 +157,6 @@ private fun App(vm: Dashboard) {
                     }
                 Screen.About -> if (LocalMi.current) AboutPage(vm.updates, ::close) else MaterialAbout(vm.updates, ::close)
             }
-            // NavDisplay 会独立订阅返回手势进度。
             if (route != Screen.Main)
                 BackHandler(enabled = !vm.swipeBack && stack.lastOrNull() == route) { close() }
         }
@@ -224,6 +223,7 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
             },
             dismissButton = { DialogConfirm(onClick = { pendingPage = -1 }) { Text("继续编辑") } },
         )
+    val toolsPage = page == 3
     val dockVisible = !typing && !(page == 2 && editActions.full)
     val overlay = dockVisible && (vm.floating || vm.blurBar)
     val backdrop =
@@ -240,25 +240,27 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
         snackbarHost = { AppNotice(vm, mi, Modifier.padding(bottom = reserve)) },
         bottomBar = {
             if (dockVisible && !overlay)
-                if (mi)
-                    MiNavigation(page, titles) {
-                        h.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        go(it)
-                    }
-                else
-                    NavigationBar {
-                        titles.forEachIndexed { i, t ->
-                            NavigationBarItem(
-                                selected = i == page,
-                                onClick = {
-                                    h.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    go(i)
-                                },
-                                icon = { Mark(i) },
-                                label = { Text(t) },
-                            )
+                Box(Modifier) {
+                    if (mi)
+                        MiNavigation(page, titles) {
+                            h.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            go(it)
                         }
-                    }
+                    else
+                        NavigationBar {
+                            titles.forEachIndexed { i, t ->
+                                NavigationBarItem(
+                                    selected = i == page,
+                                    onClick = {
+                                        h.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        go(i)
+                                    },
+                                    icon = { Mark(i) },
+                                    label = { Text(t) },
+                                )
+                            }
+                        }
+                }
         },
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
@@ -280,7 +282,7 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
                         (enter togetherWith exit) using null
                     },
                 ) { i ->
-                    val behavior = if (mi && i != 2) MiuixScrollBehavior() else null
+                    val behavior = if (mi) MiuixScrollBehavior() else null
                     Column(Modifier.fillMaxSize().graphicsLayer()) {
                         val save =
                             when (i) {
@@ -298,7 +300,7 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
                             if (i == 2 && editActions.reload != null) editActions.reload?.invoke()
                             else vm.connect()
                         }
-                        if (!(i == 2 && editActions.full) && (!typing || i !in 1..2))
+                        if (!typing || i !in 1..2)
                             if (mi) MiHeader(behavior, pageTitles[i], !vm.busy, undo, save, reload)
                             else
                                 Row(
@@ -306,7 +308,7 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
                                         .padding(
                                             start = 22.dp,
                                             end = 13.dp,
-                                            top = 12.dp,
+                                            top = 20.dp,
                                             bottom = 8.dp,
                                         ),
                                     verticalAlignment = Alignment.CenterVertically,

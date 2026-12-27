@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -161,6 +163,7 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
     var warning by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     var generation by remember { mutableIntStateOf(0) }
+    var searchRequest by remember { mutableIntStateOf(0) }
     var editor by remember { mutableStateOf<SmoothConfigText?>(null) }
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -268,23 +271,32 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
         val v = editor ?: return
         v.stopMotion()
         val content = v.documentText()
+        val searchGeneration = generation
+        val request = ++searchRequest
         val start = minOf(v.selectionStart, v.selectionEnd).coerceAtLeast(0)
         val end = maxOf(v.selectionStart, v.selectionEnd).coerceAtLeast(0)
-        val pos =
-            if (forward) {
-                val next = content.indexOf(query, end, true)
-                if (next < 0 && end > 0) content.indexOf(query, 0, true) else next
-            } else {
-                val previous = content.lastIndexOf(query, start - 1, true)
-                if (previous < 0 && start <= content.length - query.length)
-                    content.lastIndexOf(query, content.length, true)
-                else previous
+        scope.launch {
+            val pos = withContext(Dispatchers.Default) {
+                if (forward) {
+                    val next = content.indexOf(query, end, true)
+                    if (next < 0 && end > 0) content.indexOf(query, 0, true) else next
+                } else {
+                    val previous = content.lastIndexOf(query, start - 1, true)
+                    if (previous < 0 && start <= content.length - query.length)
+                        content.lastIndexOf(query, content.length, true)
+                    else previous
+                }
             }
-        if (pos < 0) warning = "没有匹配内容"
-        else {
-            v.setSelection(pos, pos + query.length)
-            v.bringPointIntoView(pos)
-            keyboard?.hide()
+            if (editor !== v || generation != searchGeneration || request != searchRequest ||
+                searchState.text.toString() != query || v.documentText() != content ||
+                pos >= 0 && pos + query.length > v.length()
+            ) return@launch
+            if (pos < 0) warning = "没有匹配内容"
+            else {
+                v.setSelection(pos, pos + query.length)
+                v.bringPointIntoView(pos)
+                keyboard?.hide()
+            }
         }
     }
     val miEditor = LocalMi.current

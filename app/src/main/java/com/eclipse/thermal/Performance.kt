@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.math.BigDecimal
 import kotlin.math.roundToLong
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,12 +42,20 @@ import top.yukonga.miuix.kmp.basic.BasicComponent as MiRow
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiButtons
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.Card as MiCard
 import top.yukonga.miuix.kmp.basic.IconButton as MiIconButton
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text as MiText
 import top.yukonga.miuix.kmp.basic.TextButton as MiButton
+import top.yukonga.miuix.kmp.basic.Slider as MiSlider
+import top.yukonga.miuix.kmp.basic.SliderDefaults as MiSliderDefaults
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.TemperatureConversion
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.window.WindowListPopup
 
 private val scenes = listOf("daily" to "日用", "game" to "游戏", "bench" to "跑分", "all" to "全部")
@@ -137,8 +147,6 @@ private data class Destination(
 ) {
     val sceneName = scenes.first { it.first == scene }.second
     val scopeName = scopes.first { it.first == where }.second
-    val label
-        get() = "${sceneName}场景 · $scopeName\n${file.ifEmpty { "全部匹配文件" }}"
 }
 
 private data class FileList(val system: Set<String>, val module: Set<String>) {
@@ -171,6 +179,39 @@ private suspend fun inventory(
 
 private suspend fun fileList(api: Api, dest: Destination) = inventory(api, dest).first
 
+private data class WriteItem(val title: String, val value: String, val detail: String)
+private data class WritePreview(val args: JSONObject, val items: List<WriteItem>, val count: String)
+
+@Composable
+private fun WriteSummary(dest: Destination, preview: WritePreview) {
+    val c = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(shape = RoundedCornerShape(18.dp), color = c.secondaryContainer) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${dest.sceneName}场景 · ${dest.scopeName}", style = type.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(dest.file.ifEmpty { "全部匹配文件" } + " · ${preview.count}", style = type.bodySmall)
+            }
+        }
+        Text("写入明细 · ${preview.items.size} 项", Modifier.padding(start = 4.dp), style = type.labelLarge, color = c.primary)
+        Surface(shape = RoundedCornerShape(18.dp), color = c.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                preview.items.forEachIndexed { index, item ->
+                    if (index > 0) HorizontalDivider(color = c.outlineVariant)
+                    Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(item.title, style = type.labelLarge, color = c.onSurfaceVariant)
+                        Text(item.value, style = type.titleMedium, fontWeight = FontWeight.SemiBold, color = c.primary)
+                        Text(item.detail, style = type.bodySmall, color = c.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
 private class PerfDraft(val devices: List<Limit>) {
     var lock by mutableStateOf(Tier())
     var cores by mutableStateOf(emptySet<Int>())
@@ -184,11 +225,12 @@ private class PerfDraft(val devices: List<Limit>) {
         dest: Destination,
         files: FileList,
         touched: List<Limit>,
-    ): Pair<JSONObject, String> {
+        ttj: Int?,
+    ): WritePreview {
         val names = files.names
         require(names.isNotEmpty() && (dest.file.isEmpty() || dest.file in names)) { "请重新选择配置文件" }
         val conf = JSONObject()
-        val lines = mutableListOf<String>()
+        val lines = mutableListOf<WriteItem>()
         val args =
             JSONObject()
                 .put("file", dest.file)
@@ -206,7 +248,7 @@ private class PerfDraft(val devices: List<Limit>) {
                         t.target.all { it in '0'..'9' }
                 require(original || t.target in d.labels) { "$label：请选择限制值" }
                 values.put(t.json(label).put("target", t.target))
-                lines.add("$label：${d.display(t.target)}\n触发 ${t.trig} ℃ · 解除 ${t.clr} ℃")
+                lines.add(WriteItem(label, d.display(t.target), "触发 ${t.trig} ℃ · 解除 ${t.clr} ℃"))
             }
             conf.put(d.id, values)
         }
@@ -214,18 +256,18 @@ private class PerfDraft(val devices: List<Limit>) {
             require(devices.any { d -> d.cores.any { it !in cores } }) { "请至少保留一个运行核心" }
             val sortedCores = cores.sorted()
             args.put("ccc", lock.json("锁核").put("cores", JSONArray(sortedCores)))
-            lines.add(
-                "锁核：${sortedCores.joinToString { "CPU $it" }}\n触发 ${lock.trig} ℃ · 解除 ${lock.clr} ℃"
-            )
+            lines.add(WriteItem("锁核", sortedCores.joinToString { "CPU $it" }, "触发 ${lock.trig} ℃ · 解除 ${lock.clr} ℃"))
+        }
+        if (ttj != null) {
+            args.put("ttj", ttj)
+            lines.add(WriteItem("TTJ 调节", "$ttj ℃", "CPU 目标温度墙"))
         }
         require(lines.isNotEmpty()) { "请至少选择一项限制" }
-        val count =
-            if (dest.where == "both") {
-                val selected = files.selected(dest.file)
-                "（系统 ${selected.system.size} 个，模板 ${selected.module.size} 个）"
-            } else if (dest.file.isEmpty()) "（${names.size} 个文件）" else ""
-        val note = if (dest.where == "mod") "" else "\n写入系统将重启温控服务。"
-        return args to "${dest.label}$count$note\n\n${lines.joinToString("\n\n")}"
+        val selected = files.selected(dest.file)
+        val count = if (dest.where == "both")
+            "系统 ${selected.system.size} 个，模板 ${selected.module.size} 个"
+        else "${selected.names.size} 个文件"
+        return WritePreview(args, lines, count)
     }
 }
 
@@ -353,6 +395,23 @@ private fun degrees(raw: String) =
 
 private fun sliderDegrees(value: Long): String =
     if (value % 1000L == 0L) (value / 1000L).toString() else degrees(value.toString())
+
+private fun readTtjTarget(doc: JSONObject): Int {
+    val sections = doc.optJSONArray("sections") ?: return 95
+    for (i in 0 until sections.length()) {
+        val section = sections.optJSONObject(i) ?: continue
+        if (!section.optString("title").contains("DYNAMIC-TTJ", ignoreCase = true)) continue
+        val rows = section.optJSONArray("lines") ?: continue
+        for (j in 0 until rows.length()) {
+            val row = rows.optJSONObject(j) ?: continue
+            if (row.optString("key").equals("target", ignoreCase = true)) {
+                val value = row.optString("value").trim().toIntOrNull() ?: continue
+                return (value / 1000).coerceIn(60, 105).let { ((it + 2) / 5) * 5 }
+            }
+        }
+    }
+    return 95
+}
 
 private fun readTiers(doc: JSONObject, d: Limit): List<Tier> {
     val tag =
@@ -1250,6 +1309,8 @@ private fun RangeSheet(
     }
 }
 
+private fun supportsFrequency(mode: String) = mode == "cool" || mode == "pro"
+
 @Composable
 fun Performance(
     mode: String,
@@ -1259,17 +1320,19 @@ fun Performance(
     onDirty: (Boolean) -> Unit,
 ) {
     key(mode, api) {
-        if (mode != "cool" && mode != "pro") {
+        if (!supportsFrequency(mode) && mode != "extreme" && mode != "danger") {
             LaunchedEffect(Unit) { onDirty(false) }
             PerformanceNotice(mode, openHome)
         } else {
             var draft by remember { mutableStateOf<PerfDraft?>(null) }
             var retry by remember { mutableIntStateOf(0) }
+            var ttjAvailable by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(retry) {
                 error = null
                 try {
                     val hw = api.call("hardware") as JSONObject
+                    ttjAvailable = hw.optBoolean("ttjAvailable", false)
                     draft = withContext(Dispatchers.Default) { PerfDraft(limits(hw)) }
                 } catch (e: CancellationException) {
                     throw e
@@ -1295,7 +1358,10 @@ fun Performance(
                             }
                         }
                 }
-            } else PerformanceForm(mode, api, state, actions, onDirty)
+            } else if (!supportsFrequency(mode) && !ttjAvailable) {
+                LaunchedEffect(Unit) { onDirty(false) }
+                PerformanceNotice(mode, openHome)
+            } else PerformanceForm(mode, api, state, actions, onDirty, ttjAvailable)
         }
     }
 }
@@ -1315,14 +1381,19 @@ private fun PerformanceForm(
     draft: PerfDraft,
     actions: PerformanceActions,
     onDirty: (Boolean) -> Unit,
+    ttjAvailable: Boolean,
 ) {
     var dest by remember { mutableStateOf(Destination(file = "thermal-normal.conf")) }
     var refresh by remember { mutableIntStateOf(0) }
+    var ttj by remember(dest, refresh) { mutableIntStateOf(95) }
+    var baseTtj by remember(dest, refresh) { mutableIntStateOf(95) }
+    var ttjTouched by remember(dest, refresh) { mutableStateOf(false) }
+    val hasTtjEdit = ttjAvailable && ttjTouched
     var files by remember(dest, refresh) { mutableStateOf<FileList?>(null) }
     var loadError by remember(dest, refresh) { mutableStateOf<String?>(null) }
 
     var pending by remember { mutableStateOf<Pending?>(null) }
-    var preview by remember { mutableStateOf<Pair<JSONObject, String>?>(null) }
+    var preview by remember { mutableStateOf<WritePreview?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -1352,9 +1423,9 @@ private fun PerformanceForm(
             }
         }
     val dirty by
-        remember(initial, draft) {
+        remember(initial, draft, ttj, baseTtj, ttjAvailable, ttjTouched) {
             derivedStateOf {
-                initial != null && (modified.any { it.value } || draft.cores.isNotEmpty())
+                initial != null && (modified.any { it.value } || draft.cores.isNotEmpty() || hasTtjEdit)
             }
         }
     val targets = files
@@ -1381,6 +1452,10 @@ private fun PerformanceForm(
                     draft.devices.map { d -> if (doc == null) emptyList() else readTiers(doc, d) }
                 }
             loaded.forEachIndexed { i, tiers -> draft.devices[i].restore(tiers) }
+            val existingTtj = doc?.let(::readTtjTarget) ?: 95
+            baseTtj = existingTtj
+            ttj = existingTtj
+            ttjTouched = false
             base = loaded
         } catch (e: CancellationException) {
             throw e
@@ -1404,7 +1479,7 @@ private fun PerformanceForm(
                 focus.clearFocus()
                 try {
                     val touched = draft.devices.filterIndexed { i, _ -> modified[i].value }
-                    preview = draft.preview(dest, targets, touched)
+                    preview = draft.preview(dest, targets, touched, ttj.takeIf { hasTtjEdit })
                 } catch (e: Exception) {
                     message = e.message ?: "请检查配置"
                 }
@@ -1462,6 +1537,89 @@ private fun PerformanceForm(
                     range = true
                 }
             }
+            if (ttjAvailable) {
+                item(key = "dynamic-ttj", contentType = "dynamic-ttj") {
+                    val changeTtj: (Float) -> Unit = { raw ->
+                        val next = (raw / 5f).roundToInt() * 5
+                        if (next != ttj || !ttjTouched) {
+                            ttj = next
+                            ttjTouched = true
+                        }
+                    }
+                    if (LocalMi.current) {
+                        MiSection {
+                            ArrowPreference(
+                            title = "TTJ 调节",
+                            summary = "修改 CPU 目标温度墙",
+                            insideMargin = PaddingValues(20.dp, 14.dp),
+                            startAction = {
+                                top.yukonga.miuix.kmp.basic.Icon(
+                                    MiuixIcons.Symbol.Tune.toImageVector(weight = 620f),
+                                    null,
+                                    Modifier.size(24.dp),
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            },
+                            endActions = {
+                                MiText(
+                                    "$ttj °C",
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    style = MiuixTheme.textStyles.body2,
+                                )
+                            },
+                            onClick = {},
+                            bottomAction = {
+                                MiSlider(
+                                    value = ttj.toFloat(),
+                                    onValueChange = changeTtj,
+                                    onValueChangeFinished = {},
+                                    valueRange = 60f..105f,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    steps = 8,
+                                    showKeyPoints = true,
+                                    hapticEffect = MiSliderDefaults.SliderHapticEffect.Step,
+                                )
+                            },
+                        )
+                        }
+                    } else {
+                        Surface(
+                            Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(MiCorners.hero),
+                            color = colors.surfaceContainerHigh,
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    top.yukonga.miuix.kmp.basic.Icon(
+                                        MiuixIcons.Symbol.Tune.toImageVector(weight = 620f),
+                                        null,
+                                        Modifier.size(23.dp),
+                                        tint = colors.primary,
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text("TTJ 调节", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("修改 CPU 目标温度墙", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    }
+                                    Text("$ttj °C", style = MaterialTheme.typography.titleMedium, color = colors.primary, fontWeight = FontWeight.SemiBold)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Slider(
+                                    value = ttj.toFloat(),
+                                    onValueChange = changeTtj,
+                                    valueRange = 60f..105f,
+                                    steps = 8,
+                                    enabled = !saving,
+                                    modifier = Modifier.height(28.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             if (loadError != null) {
                 item(key = "error") {
                     Column {
@@ -1472,7 +1630,7 @@ private fun PerformanceForm(
                 }
             } else if (initial == null) {
                 item(key = "loading") { PerfLoading(Modifier.fillMaxWidth()) }
-            } else {
+            } else if (supportsFrequency(mode)) {
                 draft.devices.forEachIndexed { di, d ->
                     item(key = d.id, contentType = if (d.id == "boost") "boost" else "frequency") {
                         if (dest.file.isNotEmpty() && initial[di].isEmpty())
@@ -1574,12 +1732,13 @@ private fun PerformanceForm(
             },
         )
     }
-    preview?.let { (args, text) ->
+    preview?.let { summary ->
+        val args = summary.args
         AppDialog(
             onDismissRequest = { preview = null },
-            title = { Text("确认写入性能配置？") },
-            text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
-            dismissButton = { DialogCancel(onClick = { preview = null }) { Text("返回修改") } },
+            title = { Text("确认写入性能配置") },
+            text = { WriteSummary(dest, summary) },
+            dismissButton = { DialogCancel(onClick = { preview = null }) { Text("继续修改") } },
             confirmButton = {
                 DialogConfirm(
                     onClick = {
@@ -1630,7 +1789,7 @@ private fun PerformanceForm(
                         }
                     }
                 ) {
-                    Text("确认写入")
+                    Text("写入配置")
                 }
             },
         )

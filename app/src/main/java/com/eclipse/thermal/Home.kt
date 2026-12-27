@@ -12,7 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -29,13 +32,24 @@ internal fun Home(vm: Dashboard) {
     val lifecycle =
         checkNotNull(androidx.compose.ui.platform.LocalView.current.findViewTreeLifecycleOwner())
             .lifecycle
+    val scope = rememberCoroutineScope()
     DisposableEffect(context, lifecycle) {
+        fun update(intent: Intent?) {
+            val raw = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -999) ?: -999
+            if (raw > 0) {
+                temp.intValue = raw
+            } else {
+                scope.launch(Dispatchers.IO) {
+                    val sysTemp = runCatching {
+                        java.io.File("/sys/class/power_supply/battery/temp").readText().trim().toInt()
+                    }.getOrNull()
+                    if (sysTemp != null && sysTemp > 0) withContext(Dispatchers.Main) { temp.intValue = sysTemp }
+                }
+            }
+        }
         val receiver =
             object : BroadcastReceiver() {
-                override fun onReceive(c: Context?, intent: Intent?) {
-                    temp.intValue =
-                        intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -999) ?: -999
-                }
+                override fun onReceive(c: Context?, intent: Intent?) = update(intent)
             }
         val listener =
             object : androidx.lifecycle.DefaultLifecycleObserver {
@@ -43,13 +57,14 @@ internal fun Home(vm: Dashboard) {
 
                 override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
                     if (!registered) {
-                        ContextCompat.registerReceiver(
+                        val sticky = ContextCompat.registerReceiver(
                             context,
                             receiver,
                             IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                            ContextCompat.RECEIVER_NOT_EXPORTED,
+                            ContextCompat.RECEIVER_EXPORTED,
                         )
                         registered = true
+                        update(sticky)
                     }
                 }
 
@@ -264,23 +279,82 @@ internal fun Home(vm: Dashboard) {
                 }
             }
         }
-        OutlinedButton(
-            onClick = { vm.apply("official") },
-            enabled = vm.linked && !vm.modeBlocked && !vm.conflict && vm.needsRestore,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) {
-            Text(
-                if (vm.switchingTo == "official") "正在恢复…"
-                else if (vm.linked && !vm.needsRestore) "已使用官方温控" else "恢复官方温控"
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SettingRow(
+                title = if (vm.switchingTo == "official") "正在还原…" else "还原官方温控",
+                note = if (!vm.linked) "连接 Root 后可用" else if (!vm.needsRestore) "当前已是官方温控" else "还原系统默认温控配置",
+                actionLabel = "还原",
+                kind = 0,
+                leadingIcon = { ThermalIcon(ThermalAction.Restore) },
+                enabled = vm.linked && !vm.modeBlocked && !vm.conflict && vm.needsRestore,
+                click = { vm.apply("official") },
+            )
+            SettingRow(
+                title = vm.factoryActionLabel(),
+                note = "将当前配置应用为官方模板",
+                actionLabel = "应用",
+                kind = 1,
+                leadingIcon = { ThermalIcon(ThermalAction.Template) },
+                enabled = vm.linked && !vm.modeBlocked && !vm.conflict && (vm.mode != "factory" || vm.edited),
+                click = { vm.apply("factory") },
+            )
+            SettingRow(
+                title = "去除充电调控",
+                note = "移除配置中的充电调控段",
+                actionLabel = "移除",
+                kind = 2,
+                leadingIcon = { ThermalIcon(ThermalAction.Charge) },
+                enabled = vm.linked && !vm.busy && !vm.conflict,
+                click = {
+                    vm.work {
+                        val result = vm.api.call("removeChargeControl") as org.json.JSONObject
+                        val sections = result.optInt("sections", 0)
+                        vm.refresh()
+                        vm.message = if (sections == 0) "没有找到充电调控段，无需修改" else "已移除 $sections 个充电调控段"
+                    }
+                },
             )
         }
-        FilledTonalButton(
-            onClick = { vm.apply("factory") },
-            enabled =
-                vm.linked && !vm.modeBlocked && !vm.conflict && (vm.mode != "factory" || vm.edited),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        ) {
-            Text(vm.factoryActionLabel())
+    }
+}
+
+private enum class ThermalAction { Restore, Template, Charge }
+
+@Composable
+private fun ThermalIcon(action: ThermalAction) {
+    val c = MaterialTheme.colorScheme
+    val (background, ink) = when (action) {
+        ThermalAction.Restore -> c.primaryContainer to c.onPrimaryContainer
+        ThermalAction.Template -> c.tertiaryContainer to c.onTertiaryContainer
+        ThermalAction.Charge -> c.secondaryContainer to c.onSecondaryContainer
+    }
+    Surface(shape = CircleShape, color = background) {
+        Canvas(Modifier.size(40.dp).padding(9.dp)) {
+            val u = size.minDimension / 24f
+            val pen = Stroke(1.9f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            fun line(x: Float, y: Float, a: Float, b: Float) =
+                drawLine(ink, Offset(x * u, y * u), Offset(a * u, b * u), pen.width, StrokeCap.Round)
+            when (action) {
+                ThermalAction.Restore -> {
+                    drawArc(ink, -135f, 270f, false, Offset(2*u, 2*u), Size(20*u, 20*u), style = pen)
+                    line(4.9f, 1.5f, 4.9f, 6f)
+                    line(4.9f, 6f, 9f, 6f)
+                    line(12f, 7f, 12f, 15f)
+                    drawCircle(ink, 2.6f*u, Offset(12*u, 15*u))
+                }
+                ThermalAction.Template -> {
+                    drawRoundRect(ink, Offset(4*u, 2*u), Size(16*u, 20*u), CornerRadius(3*u), style = pen)
+                    line(8f, 7f, 16f, 7f)
+                    line(8f, 11f, 11f, 11f)
+                    line(9f, 16f, 11f, 18f)
+                    line(11f, 18f, 16f, 13f)
+                }
+                ThermalAction.Charge -> {
+                    drawRoundRect(ink, Offset(2*u, 6*u), Size(17*u, 12*u), CornerRadius(3*u), style = pen)
+                    line(22f, 10f, 22f, 14f)
+                    line(7f, 12f, 14f, 12f)
+                }
+            }
         }
     }
 }

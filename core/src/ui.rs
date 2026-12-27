@@ -17,6 +17,12 @@ fn read(p: &Path) -> Res<Vec<u8>> {
     fs::read(p).map_err(|e| format!("{}: {e}", p.display()))
 }
 const CHG: &str = "thermal-chg-only.conf";
+const CHARGE_SECTIONS: [&str; 3] = ["MONITOR-BAT", "SIC-BAT", "ECLIPSE-CHARGE-BAT"];
+
+fn is_charge_section(section: &str) -> bool {
+    let upper = section.to_ascii_uppercase();
+    CHARGE_SECTIONS.iter().any(|needle| upper.contains(needle))
+}
 fn editable(file: &str, bytes: Vec<u8>) -> Option<(Vec<u8>, Option<usize>)> {
     if file == CHG && aes::is_conf_text(&bytes) {
         return Some((bytes, None));
@@ -321,9 +327,82 @@ impl Context {
         result["hit"] = json!(hit);
         Ok(result)
     }
+    fn remove_charge_control(&self) -> Res<Value> {
+        let dir = &self.sys;
+        let mut changes: Vec<(PathBuf, Vec<u8>, Vec<u8>)> = Vec::new();
+        let mut removed = 0usize;
+        for path in storage::managed(dir)? {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+            if !crate::text::is_thermal_conf(name) { continue; }
+            let original = read(&path)?;
+            let decoded = editable(name, original.clone()).or_else(|| {
+                aes::is_conf_text(&original).then_some((original.clone(), None))
+            });
+            let (plain, key) = decoded
+                .ok_or_else(|| format!("无法解密配置 {}，已取消操作", name))?;
+            let text = String::from_utf8(plain).map_err(|_| format!("配置 {} 文本编码无效，已取消操作", name))?;
+            let mut out = String::with_capacity(text.len());
+            let mut removed_here = 0usize;
+            let mut skip = false;
+            for line in text.split_inclusive('\n') {
+                if let Some(section) = crate::text::section_name(line) {
+                    skip = is_charge_section(section);
+                    if skip { removed_here += 1; }
+                }
+                if !skip { out.push_str(line); }
+            }
+            if removed_here == 0 { continue; }
+            removed += removed_here;
+            let next = if let Some(index) = key { aes::encrypt(out.as_bytes(), index) } else { out.into_bytes() };
+            changes.push((path, original, next));
+        }
+        if changes.is_empty() {
+            return Ok(json!({"files":0,"sections":0}));
+        }
+        let paths: Vec<_> = changes.iter().map(|(path, _, _)| path.clone()).collect();
+        storage::with_unlocked(&self.root, || {
+            let mut written: Vec<PathBuf> = Vec::new();
+            for (path, _, next) in &changes {
+                if let Err(error) = storage::replace(path, next, 0o771) {
+                    let mut rollback_errors = Vec::new();
+                    for (restore_path, original, _) in changes.iter().filter(|(p, _, _)| written.contains(p)) {
+                        if let Err(e) = storage::replace(restore_path, original, 0o771) {
+                            rollback_errors.push(e);
+                        }
+                    }
+                    return Err(if rollback_errors.is_empty() {
+                        format!("移除充电调控失败，已回滚：{error}")
+                    } else {
+                        format!("移除充电调控失败：{error}；回滚失败：{}", rollback_errors.join("；"))
+                    });
+                }
+                written.push(path.clone());
+            }
+            if let Err(error) = storage::command("chown", &["root:system"], &paths)
+                .and_then(|_| storage::command("restorecon", &["-F"], &paths))
+            {
+                let mut rollback_errors = Vec::new();
+                for (path, original, _) in &changes {
+                    if let Err(e) = storage::replace(path, original, 0o771) { rollback_errors.push(e); }
+                }
+                return Err(if rollback_errors.is_empty() {
+                    format!("配置元数据更新失败，已回滚：{error}")
+                } else {
+                    format!("配置元数据更新失败：{error}；回滚失败：{}", rollback_errors.join("；"))
+                });
+            }
+            Ok(())
+        })?;
+        if !apply::restart_thermald() {
+            return Err("已移除充电调控，但未确认温控服务完成重启，请刷新检查".into());
+        }
+        Ok(json!({"files":changes.len(),"sections":removed}))
+    }
+
     fn batch(&self, q: &Value) -> Res<Value> {
         let dst = PathBuf::from(s(q, "out"));
-        let src = match s(q, "src") {
+        let source = s(q, "src");
+        let src = match source {
             "sys" => self.sys.clone(),
             "mod" => self.template()?,
             "ext" => PathBuf::from(s(q, "extDir")),
@@ -356,11 +435,16 @@ impl Context {
         };
         match s(q, "op") {
             "enc" => run("encdir", &src, &dst, None)?,
-            "dec" if s(q, "src") == "mod" => {
+            "dec" if source == "mod" => {
                 for mode in MODES {
                     let p = self.root.join(&self.device).join(mode);
-                    if p.is_dir() {
-                        run("decdir", &p, &dst.join(mode), None)?
+                    if !p.is_dir() { continue; }
+                    if s(q, "remode") == "official" {
+                        run("decdir", &p, &dst.join(mode), None)?;
+                    } else if [mode, "all"].contains(&s(q, "remode")) {
+                        run("remode", &p, &dst.join(mode), Some(mode))?;
+                    } else {
+                        return Err("模板加工模式无效".into());
                     }
                 }
             }
@@ -405,6 +489,7 @@ impl Context {
         match op {
             "status" => self.status(),
             "fillTemplates" => self.fill_templates(s(q, "stage")),
+            "removeChargeControl" => self.remove_charge_control(),
             "hardware" => Ok(frequency::hardware()),
             "lock" => self.lock(q["enabled"].as_bool()),
             "apply" => {
@@ -496,6 +581,26 @@ impl Context {
         }
     }
 }
+#[cfg(test)]
+mod charge_section_tests {
+    use super::is_charge_section;
+
+    #[test]
+    fn matches_battery_sections_with_prefix_and_case_variation() {
+        for section in [
+            "MONITOR-BAT",
+            "SIC-BAT",
+            "ECLIPSE-CHARGE-BAT",
+            "CGAME-MONITOR-BAT",
+            "CGAME-SIC-BAT",
+            "cgame-monitor-bat-extra",
+        ] {
+            assert!(is_charge_section(section), "{section}");
+        }
+        assert!(!is_charge_section("MONITOR-GPU"));
+    }
+}
+
 pub fn cli() -> i32 {
     let result = serde_json::from_reader(std::io::stdin().lock())
         .map_err(|e| e.to_string())

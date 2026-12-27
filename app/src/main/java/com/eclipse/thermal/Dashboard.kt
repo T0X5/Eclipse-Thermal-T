@@ -201,26 +201,37 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
     }
 
     private fun acceptStatus(data: JSONObject) {
-        ready = data.getBoolean("ready")
+        val nextReady = data.getBoolean("ready")
         val gaps = data.getJSONArray("missingTemplates")
-        missingTemplates = List(gaps.length()) { gaps.getString(it) }
+        val nextMissing = List(gaps.length()) { gaps.getString(it) }
+        val nextLocked = data.getBoolean("locked")
+        val nextNeedsRestore = data.getBoolean("needsRestore")
+        val nextMode = data.getString("mode")
+        val nextEdited = data.optBoolean("edited") && (nextReady || nextMode == "factory")
         val seen = prefs.getStringSet("missingNotice", emptySet()).orEmpty()
-        val newGap = missingTemplates.any { it !in seen }
-        if (!newGap && seen.size != missingTemplates.size) {
-            prefs.edit { putStringSet("missingNotice", missingTemplates.toSet()) }
+        val newGap = nextMissing.any { it !in seen }
+        val nextTemplateUpdate = nextMissing.isNotEmpty() ||
+            (nextReady && prefs.getInt("templateRevision", 0) < TEMPLATE_REVISION)
+        val nextShowNotice = when {
+            !nextTemplateUpdate -> false
+            conflict -> showTemplateUpdate
+            newGap || prefs.getInt("templateNotice", 0) < TEMPLATE_REVISION -> true
+            else -> showTemplateUpdate
         }
-        templateUpdate = missingTemplates.isNotEmpty() ||
-            (ready && prefs.getInt("templateRevision", 0) < TEMPLATE_REVISION)
-        if (!templateUpdate) showTemplateUpdate = false
-        else if (!conflict && (newGap || prefs.getInt("templateNotice", 0) < TEMPLATE_REVISION)) {
-            showTemplateUpdate = true
-        }
-        locked = data.getBoolean("locked")
-        needsRestore = data.getBoolean("needsRestore")
-        mode = data.getString("mode")
-        api.mode = mode
-        edited = data.optBoolean("edited") && (ready || mode == "factory")
+
+        ready = nextReady
+        missingTemplates = nextMissing
+        templateUpdate = nextTemplateUpdate
+        showTemplateUpdate = nextShowNotice
+        locked = nextLocked
+        needsRestore = nextNeedsRestore
+        mode = nextMode
+        api.mode = nextMode
+        edited = nextEdited
         linked = true
+        if (!newGap && seen.size != nextMissing.size) {
+            prefs.edit { putStringSet("missingNotice", nextMissing.toSet()) }
+        }
     }
 
     fun connect() = work {
@@ -281,7 +292,13 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                runCatching { refresh() }.onFailure { linked = false }
+                try {
+                    refresh()
+                } catch (refreshError: CancellationException) {
+                    throw refreshError
+                } catch (_: Exception) {
+                    linked = false
+                }
                 throw e
             } finally {
                 switchingTo = null

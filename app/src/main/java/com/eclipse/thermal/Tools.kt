@@ -1,6 +1,12 @@
 package com.eclipse.thermal
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -16,11 +22,19 @@ import top.yukonga.miuix.kmp.basic.Text as MiText
 import top.yukonga.miuix.kmp.basic.TextField as MiField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val batchOperations = listOf("dec" to "解密 / 重新加工", "enc" to "加密")
+private val batchOperations = listOf("dec" to "解密 / 加工", "enc" to "加密")
 
 private val batchSources = listOf("sys" to "系统配置", "mod" to "本地模板", "ext" to "外部目录")
 
 private val batchModes = listOf("official" to "仅解密", "all" to "全部模式") + customModes
+
+private fun batchSummary(title: String): String? =
+    when (title) {
+        "操作" -> "选择加解密温控"
+        "来源" -> "选择温控来源"
+        "加工" -> "选择加工模式"
+        else -> null
+    }
 
 @Composable
 private fun BatchChoice(
@@ -37,6 +51,7 @@ private fun BatchChoice(
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     top.yukonga.miuix.kmp.preference.WindowDropdownPreference(
         title = title,
+        summary = batchSummary(title),
         items = remember(options) { options.map { it.second } },
         selectedIndex = options.indexOfFirst { it.first == value },
         startAction = { ToolIcon(glyph) },
@@ -88,6 +103,17 @@ private fun sharedDirectory(value: String): String {
     require(path.startsWith(root.path + java.io.File.separator)) { "请选择共享存储中的普通目录" }
     require(path.split('/').none { it.equals("Android", true) }) { "不能使用 Android 系统目录" }
     return path
+}
+
+@Composable
+private fun directoryFieldModifier(): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    return Modifier.fillMaxWidth()
+        .bringIntoViewRequester(requester)
+        .onFocusChanged { state ->
+            if (state.hasFocus) scope.launch { requester.bringIntoView() }
+        }
 }
 
 @Composable
@@ -143,10 +169,10 @@ internal fun Tools(vm: Dashboard, openTheme: () -> Unit, openAbout: () -> Unit) 
                     OutlinedTextField(
                         state = extState,
                         label = { Text("输入目录") },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = directoryFieldModifier(),
                     )
                 Reveal(op == "dec" && src != "mod") {
-                    BatchChoice(ToolGlyph.Process, "重新加工", batchModes, re) { re = it }
+                    BatchChoice(ToolGlyph.Process, "加工", batchModes, re) { re = it }
                 }
                 val submit: @Composable () -> Unit = {
                     ActionButton(
@@ -167,13 +193,13 @@ internal fun Tools(vm: Dashboard, openTheme: () -> Unit, openAbout: () -> Unit) 
                             MiField(
                                 cornerRadius = MiCorners.inset,
                                 state = extState,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = directoryFieldModifier(),
                                 label = "输入目录",
                             )
                         MiField(
                             cornerRadius = MiCorners.inset,
                             state = outState,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = directoryFieldModifier(),
                             label = "输出目录",
                         )
                         submit()
@@ -182,7 +208,7 @@ internal fun Tools(vm: Dashboard, openTheme: () -> Unit, openAbout: () -> Unit) 
                     OutlinedTextField(
                         state = outState,
                         label = { Text("输出目录") },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = directoryFieldModifier(),
                     )
                     submit()
                 }

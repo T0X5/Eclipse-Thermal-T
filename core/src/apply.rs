@@ -59,6 +59,8 @@ fn empty(dir: &Path) -> Result<bool, String> {
     Ok(fs::read_dir(dir)
         .map_err(|e| e.to_string())?
         .next()
+        .transpose()
+        .map_err(|e| format!("{}: {e}", dir.display()))?
         .is_none())
 }
 
@@ -134,7 +136,6 @@ fn restore_official(root: &Path, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// 暂存到同一分区的兄弟目录，保持 config 本身的权限和 SELinux 标签。
 fn install_mode(
     config: &Path,
     payloads: &[(String, Vec<u8>)],
@@ -146,9 +147,19 @@ fn install_mode(
     let existing = if switching {
         fs::read_dir(config)
             .map_err(|e| e.to_string())?
-            .map(|e| e.map(|item| item.path()))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?
+            .map(|entry| {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let kind = entry.file_type().map_err(|e| e.to_string())?;
+                let name = entry.file_name();
+                if !kind.is_file()
+                    || entry.path().is_symlink()
+                    || (name != "files.ini" && name != "thermal.current.ini" && !name.to_str().is_some_and(crate::text::is_thermal_conf))
+                {
+                    return Err(format!("配置目录含有未管理项目，已中止切换：{}", entry.path().display()));
+                }
+                Ok(entry.path())
+            })
+            .collect::<Result<Vec<_>, String>>()?
     } else {
         storage::managed(config)?
     };
