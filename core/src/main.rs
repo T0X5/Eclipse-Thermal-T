@@ -88,7 +88,7 @@ fn list_conf_files(dir: &Path) -> Vec<String> {
             it.flatten()
                 .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
                 .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| n.ends_with(".conf"))
+                .filter(|n| text::is_processable_conf(n))
                 .collect()
         })
         .unwrap_or_default();
@@ -224,10 +224,7 @@ fn cmd_remode(args: &[String]) -> i32 {
         eprintln!("eclipse: 缺少 {normal}");
         return 1;
     };
-    let Some(mb) = rules::load_monitor_bat(normal_lines) else {
-        eprintln!("eclipse: MONITOR-BAT 段缺失或不完整");
-        return 1;
-    };
+    let mb = rules::load_monitor_bat(normal_lines);
     let mut normal_pre = normal_lines.clone();
     rules::policy_process(&mut normal_pre, normal, false);
     let sd = rules::load_ss_cpu(&normal_pre);

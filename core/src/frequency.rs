@@ -308,6 +308,47 @@ fn field(out: &mut String, k: &str, v: &str) {
     line(out, v);
 }
 
+fn tier_tag(name: &str) -> Option<&str> {
+    for tag in ["MONITOR-GPU", "BOOST_LIMIT"] {
+        if name.ends_with(tag) { return Some(tag); }
+    }
+    let tag = &name[name.rfind("SS-CPU")?..];
+    digits(&tag[6..]).then_some(tag)
+}
+
+fn tier_rows(block: &[&str]) -> Option<Value> {
+    let mut columns = [None, None, None];
+    for row in &block[1..] {
+        let Some(i) = ["trig", "clr", "target"].iter().position(|&k| k == key(row)) else { continue };
+        if columns[i].is_some() { return None; }
+        let parsed = crate::editor::parse_line(row);
+        let values = match parsed["multi"]["items"].as_array() {
+            Some(items) => items.iter().map(|v| v["val"].as_str()).collect::<Option<Vec<_>>>()?,
+            None => vec![parsed["value"].as_str()?.trim()],
+        };
+        if values.is_empty() || values.iter().any(|v| v.parse::<i32>().is_err()) { return None; }
+        columns[i] = Some(values.into_iter().map(str::to_owned).collect::<Vec<_>>());
+    }
+    let [Some(trig), Some(clr), Some(target)] = columns else { return None };
+    if trig.len() != clr.len() || trig.len() != target.len() { return None; }
+    Some(json!({"trig":trig,"clr":clr,"target":target}))
+}
+
+fn tier_index(lines: &[&str]) -> Value {
+    let mut index = serde_json::Map::new();
+    for block in lines.chunk_by(|_, next| !crate::text::is_sec_header(next)) {
+        let Some(tag) = crate::text::section_name(block[0]).and_then(tier_tag) else { continue };
+        let entry = index.entry(tag);
+        entry.and_modify(|v| *v = Value::Null).or_insert_with(|| tier_rows(block).unwrap_or_default());
+    }
+    index.retain(|_, v| !v.is_null());
+    Value::Object(index)
+}
+
+pub fn editable_tiers(text: &str) -> Value {
+    tier_index(&text.lines().collect::<Vec<_>>())
+}
+
 fn emit(out: &mut String, block: &[&str], r: &Rule) {
     let has = |k: &str| block.iter().any(|s| key(s) == k);
     if r.section == "MONITOR-DYNAMIC-TTJ" {
@@ -375,11 +416,13 @@ pub fn rewrite_rules(text: &str, rules: &[Rule]) -> (String, bool) {
     let mut out = String::with_capacity(text.len());
     let mut ccc_seen = false;
     let lines: Vec<_> = text.lines().collect();
+    let tiers = tier_index(&lines);
     for block in lines.chunk_by(|_, next| !crate::text::is_sec_header(next)) {
         let name = crate::text::section_name(block[0]);
         if let Some(r) = rules
             .iter()
-            .find(|r| name.is_some_and(|n| n.ends_with(&r.section)))
+            .find(|r| name.is_some_and(|n| n.ends_with(&r.section)) &&
+                (r.device.is_some() || r.section == "MONITOR-DYNAMIC-TTJ" || tiers.get(&r.section).is_some()))
         {
             hit = true;
             ccc_seen |= r.device.is_some();
@@ -455,11 +498,34 @@ mod tests {
     fn tiers() {
         let req = request();
         validate(&req).unwrap();
-        let (s, hit) = rewrite("#a\n[SS-CPU0]\ntarget=123\n[SS-CPU01]\nclr 3\n", &req).unwrap();
+        let (s, hit) = rewrite("#a\n[SS-CPU0]\ntrig 3\nclr 2\ntarget=123\n[SS-CPU01]\nclr 3\n", &req).unwrap();
         assert!(hit);
         assert_eq!(s,"#a\n[SS-CPU0]\ntrig\t15000\t25000\nclr\t10000\t20000\ntarget\t300\t200\n[SS-CPU01]\nclr 3\n");
         assert_eq!(rewrite(&s, &req).unwrap().0, s);
     }
+    #[test]
+    fn skip_uneditable_tiers() {
+        for body in ["target 1", "trig 1\nclr 2\ntarget 3 4", "trig 1\nclr x\ntarget 3",
+            "trig 1\nclr 2\ntarget 3\ntarget 4", "trig 1\nclr 2\ntarget 3\n[P-SS-CPU0]\ntrig 1\nclr 2\ntarget 3"] {
+            let text = format!("[SS-CPU0]\n{body}");
+            assert_eq!(editable_tiers(&text), json!({}));
+            assert_eq!(rewrite(&text, &request()).unwrap(), (text, false));
+        }
+    }
+
+    #[test]
+    fn mixed_file_only_updates_available_tiers() {
+        let mut req = request();
+        for id in ["gpu", "boost"] {
+            req["conf"][id] = json!([{"trig":15000,"clr":10000,"target":1}]);
+        }
+        let text = "[SS-CPU0]\ntrig [1, 2]\nclr 0 1\ntarget 4 3\n[MONITOR-GPU]\ntarget 5\n";
+        assert_eq!(editable_tiers(text)["SS-CPU0"]["trig"], json!(["1","2"]));
+        let (updated, hit) = rewrite(text, &req).unwrap();
+        assert!(hit && updated.ends_with("target\t300\t200\n[MONITOR-GPU]\ntarget 5\n"));
+        assert!(!updated.contains("BOOST_LIMIT"));
+    }
+
     #[test]
     fn ccc() {
         let req = json!({"conf":{},"ccc":{"cores":[7,4],"trig":"12","clr":"9"}});
@@ -484,7 +550,7 @@ mod tests {
             rewrite(untouched, &req).unwrap(),
             (untouched.to_owned(), false)
         );
-        let (updated, hit) = rewrite("  [SS-CPU0]\r\n  target 123", &req).unwrap();
+        let (updated, hit) = rewrite("  [SS-CPU0]\r\ntrig 3\r\nclr 2\r\n  target 123", &req).unwrap();
         assert!(hit && updated.ends_with("\r\ntarget\t300\t200"));
         assert_eq!(rewrite(&updated, &req).unwrap().0, updated);
     }

@@ -127,5 +127,14 @@ pub fn ensure_trailing_blank(la: &mut Lines) {
 }
 
 pub fn is_thermal_conf(name: &str) -> bool {
-    name.len() >= 12 && name.starts_with("thermal") && name.ends_with(".conf")
+    name.len() >= 12 && name.starts_with("thermal") && is_processable_conf(name)
+}
+
+pub fn is_processable_conf(name: &str) -> bool {
+    name.ends_with(".conf") && !is_map_conf(name)
+}
+
+pub fn is_map_conf(name: &str) -> bool {
+    name.as_bytes().last_chunk::<5>().is_some_and(|ext| ext.eq_ignore_ascii_case(b".conf"))
+        && has_ci(name, "map")
 }

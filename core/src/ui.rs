@@ -200,7 +200,7 @@ impl Context {
                     })
             });
         Ok(
-            json!({"needsRestore":locked || self.sys.read_dir().map_err(err)?.next().is_some(),"locked":locked,"ready":ready,"missingTemplates":self.missing_templates(),"device":self.device,"mode":mode,"edited":edited}),
+            json!({"needsRestore":locked || !apply::empty(&self.sys)?,"locked":locked,"ready":ready,"missingTemplates":self.missing_templates(),"device":self.device,"mode":mode,"edited":edited}),
         )
     }
     fn lock(&self, change: Option<bool>) -> Res<Value> {
@@ -555,7 +555,7 @@ impl Context {
                 let mut result = json!({"sys":sys,"mod":module});
                 if let Some(src) = source {
                     result["loaded"] = self.handle(
-                        &json!({"action":"load","source":src,"file":file,"mode":self.mode}),
+                        &json!({"action":"load","source":src,"file":file,"mode":self.mode,"performance":true}),
                     )?;
                 }
                 Ok(result)
@@ -571,9 +571,12 @@ impl Context {
                 }
                 let placeholder = plain.as_ref().is_none_or(|(v, _)| v.is_empty());
                 let text = plain.map(|(v, _)| v).unwrap_or_default();
-                Ok(
-                    json!({"placeholder":placeholder,"doc":editor::parse(&String::from_utf8_lossy(&text))}),
-                )
+                let plain = String::from_utf8_lossy(&text);
+                let mut doc = editor::parse(&plain);
+                if q["performance"] == true {
+                    doc["tiers"] = frequency::editable_tiers(&plain);
+                }
+                Ok(json!({"placeholder":placeholder,"doc":doc}))
             }
             "save" | "frequency" => self.update(q, op == "frequency"),
             "batch" => self.batch(q),
@@ -625,4 +628,26 @@ pub fn boot() -> Result<(), String> {
         apply::repair(&c.root, &c.device, &c.mode)?
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+
+    #[test]
+    fn skip_all_map_configs_before_decoding() {
+        let sys = std::env::temp_dir().join(format!("eclipse-region-{}", std::process::id()));
+        fs::create_dir(&sys).unwrap();
+        let ctx = Context { root: sys.clone(), sys, device: String::new(), mode: String::new() };
+        for name in ["thermal-region-map.conf", "thermal-map.conf", "thermal-MaP-game.conf", "map.conf"] {
+            fs::write(ctx.sys.join(name), [0xff]).unwrap();
+        }
+        assert!(list_conf_files(&ctx.sys).is_empty());
+        assert_eq!(ctx.remove_charge_control().unwrap()["files"], 0);
+        assert_eq!(fs::read_dir(&ctx.sys).unwrap().count(), 4);
+        fs::write(ctx.sys.join("thermal-normal.conf"), [0xff]).unwrap();
+        assert_eq!(list_conf_files(&ctx.sys), ["thermal-normal.conf"]);
+        assert!(ctx.remove_charge_control().unwrap_err().contains("thermal-normal.conf"));
+        fs::remove_dir_all(ctx.sys).unwrap();
+    }
 }

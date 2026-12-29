@@ -55,13 +55,19 @@ pub(crate) fn restart_thermald() -> bool {
     false
 }
 
-fn empty(dir: &Path) -> Result<bool, String> {
-    Ok(fs::read_dir(dir)
-        .map_err(|e| e.to_string())?
-        .next()
-        .transpose()
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .is_none())
+fn entries(dir: &Path) -> std::io::Result<impl Iterator<Item = std::io::Result<fs::DirEntry>>> {
+    Ok(fs::read_dir(dir)?.filter(|item| {
+        !item.as_ref().is_ok_and(|e| {
+            e.file_name().to_str().is_some_and(crate::text::is_map_conf)
+                && e.file_type().is_ok_and(|t| t.is_file())
+        })
+    }))
+}
+
+pub(crate) fn empty(dir: &Path) -> Result<bool, String> {
+    entries(dir).and_then(|mut it| it.next().transpose())
+        .map(|entry| entry.is_none())
+        .map_err(|e| format!("{}: {e}", dir.display()))
 }
 
 fn same_file_contents(a: &Path, b: &Path) -> std::io::Result<bool> {
@@ -85,7 +91,7 @@ fn same_file_contents(a: &Path, b: &Path) -> std::io::Result<bool> {
 }
 
 fn stock_files(dir: &Path, factory: &Path) -> bool {
-    let Ok(entries) = dir.read_dir() else {
+    let Ok(entries) = entries(dir) else {
         return false;
     };
     let mut normal = false;
@@ -119,7 +125,7 @@ fn matches_factory(dir: &Path) -> bool {
 fn restore_official(root: &Path, dir: &Path) -> Result<(), String> {
     storage::protect(false)?;
     storage::replace(&root.join("thermal_lock"), b"0\n", 0o600)?;
-    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+    for entry in entries(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
         let kind = entry.file_type().map_err(|e| e.to_string())?;
@@ -145,7 +151,7 @@ fn install_mode(
     use std::os::unix::fs::DirBuilderExt;
     let parent = config.parent().ok_or("温控目录无效")?;
     let existing = if switching {
-        fs::read_dir(config)
+        entries(config)
             .map_err(|e| e.to_string())?
             .map(|entry| {
                 let entry = entry.map_err(|e| e.to_string())?;
@@ -343,6 +349,9 @@ mod restore_tests {
         fs::create_dir(&tmp).unwrap();
         fs::create_dir(&dir).unwrap();
         fs::create_dir(&factory).unwrap();
+        fs::write(dir.join("thermal-map.conf"), [0xff]).unwrap();
+        assert!(empty(&dir).unwrap());
+        assert!(storage::managed(&dir).unwrap().is_empty());
         let marker = dir.join("thermal.current.ini");
         fs::write(&marker, b"local_cool\n").unwrap();
         assert!(!stock_files(&dir, &factory));

@@ -46,7 +46,7 @@ fn split_multi(raw: &str) -> Option<Value> {
     }))
 }
 
-fn parse_line(raw: &str) -> Value {
+pub(crate) fn parse_line(raw: &str) -> Value {
     let trimmed = raw.trim_start_matches(ws);
     let n = trimmed
         .bytes()

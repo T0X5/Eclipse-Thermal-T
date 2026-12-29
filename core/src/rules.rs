@@ -368,43 +368,35 @@ fn split_kv(line: &str) -> (&str, &str) {
     (key, val)
 }
 
-pub fn load_monitor_bat(la: &Lines) -> Option<MonitorBat> {
-    let mut mb = MonitorBat {
-        algo_type: String::new(),
-        sensor: String::new(),
-        device: String::new(),
-        polling: String::new(),
-    };
-    let mut inside = false;
-
-    for line in &la.d {
-        if let Some(sec) = section_name(line) {
-            if inside {
-                break;
-            }
-            if has_ci(sec, "MONITOR-BAT") || has_ci(sec, "ECLIPSE-CHARGE-BAT") {
-                inside = true;
-            }
+pub fn load_monitor_bat(la: &Lines) -> MonitorBat {
+    let mut lines = la.d.iter().peekable();
+    while let Some(header) = lines.next() {
+        let Some(sec) = section_name(header) else { continue };
+        if !has_ci(sec, "MONITOR-BAT") && !has_ci(sec, "ECLIPSE-CHARGE-BAT") {
             continue;
         }
-        if !inside {
-            continue;
+        let mut fields = [""; 4];
+        while let Some(line) = lines.next_if(|line| section_name(line).is_none()) {
+            let (k, v) = split_kv(line);
+            match k {
+                "algo_type" => fields[0] = v,
+                "sensor" => fields[1] = v,
+                "device" => fields[2] = v,
+                "polling" => fields[3] = v,
+                _ => {}
+            }
         }
-        let (k, v) = split_kv(line);
-        match k {
-            "algo_type" => mb.algo_type = v.to_string(),
-            "sensor" => mb.sensor = v.to_string(),
-            "device" => mb.device = v.to_string(),
-            "polling" => mb.polling = v.to_string(),
-            _ => {}
+        if fields.iter().all(|v| !v.is_empty()) {
+            let [algo_type, sensor, device, polling] = fields.map(String::from);
+            return MonitorBat { algo_type, sensor, device, polling };
         }
     }
-
-    let loaded = !mb.algo_type.is_empty()
-        && !mb.sensor.is_empty()
-        && !mb.device.is_empty()
-        && !mb.polling.is_empty();
-    loaded.then_some(mb)
+    MonitorBat {
+        algo_type: "monitor".into(),
+        sensor: "battery".into(),
+        device: "battery".into(),
+        polling: "2000".into(),
+    }
 }
 
 fn append_charge_bat(out: &mut Lines, fname: &str, fast: bool, mb: &MonitorBat) {
@@ -630,7 +622,7 @@ pub fn build_modes(in_dir: &Path, out_dir: &Path) -> Result<usize, String> {
     for entry in fs::read_dir(in_dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !is_thermal_conf(&name) || name == "thermal-region-map.conf" {
+        if !is_thermal_conf(&name) {
             continue;
         }
         let bytes = fs::read(entry.path()).map_err(|e| e.to_string())?;
@@ -652,7 +644,7 @@ pub fn build_modes(in_dir: &Path, out_dir: &Path) -> Result<usize, String> {
         .position(|item| item.0 == NORMAL)
         .ok_or("thermal-normal.conf 解密失败")?;
 
-    let mb = load_monitor_bat(&base[idx].1).ok_or("MONITOR-BAT 段缺失或不完整")?;
+    let mb = load_monitor_bat(&base[idx].1);
     let mut normal_pre = base[idx].1.clone();
     policy_process(&mut normal_pre, NORMAL, false);
     let sd = load_ss_cpu(&normal_pre);
@@ -677,4 +669,27 @@ pub fn build_modes(in_dir: &Path, out_dir: &Path) -> Result<usize, String> {
     }
 
     Ok(base.len())
+}
+
+#[cfg(test)]
+mod battery_tests {
+    use super::*;
+
+    #[test]
+    fn missing_or_partial_uses_one_default_set() {
+        for text in ["", "[MONITOR-BAT]\nalgo_type foo\nsensor other\ndevice custom\npolling \n[ECLIPSE-CHARGE-BAT]\npolling 500\n"] {
+            let mut out = Lines::new();
+            append_charge_bat(&mut out, NORMAL, false, &load_monitor_bat(&Lines::from_text(text)));
+            assert!(out.to_text().starts_with("[ECLIPSE-CHARGE-BAT]\nalgo_type\tmonitor\nsensor\tbattery\ndevice\tbattery\npolling\t2000\n"));
+        }
+    }
+
+    #[test]
+    fn prefers_complete_section() {
+        for section in ["MONITOR-BAT", "ECLIPSE-CHARGE-BAT"] {
+            let text = format!("[MONITOR-BAT]\nsensor other\n[{section}]\nalgo_type a\nsensor b\ndevice c\npolling 500\n");
+            let mb = load_monitor_bat(&Lines::from_text(&text));
+            assert_eq!([mb.algo_type, mb.sensor, mb.device, mb.polling], ["a", "b", "c", "500"]);
+        }
+    }
 }

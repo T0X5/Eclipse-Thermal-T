@@ -420,34 +420,13 @@ private fun readTiers(doc: JSONObject, d: Limit): List<Tier> {
             "boost" -> "BOOST_LIMIT"
             else -> "SS-CPU" + d.id.drop(3)
         }
-    val sections = doc.getJSONArray("sections")
-    val rows =
-        (0 until sections.length())
-            .asSequence()
-            .map { sections.getJSONObject(it) }
-            .singleOrNull { it.optString("title").endsWith(tag) }
-            ?.getJSONArray("lines") ?: return emptyList()
-    fun values(k: String): List<String> {
-        val row =
-            (0 until rows.length())
-                .asSequence()
-                .map { rows.getJSONObject(it) }
-                .singleOrNull { it.optString("key") == k } ?: return emptyList()
-        val items =
-            row.optJSONObject("multi")?.getJSONArray("items")
-                ?: return listOf(row.optString("value").trim())
-        return List(items.length()) { items.getJSONObject(it).getString("val").trim() }
+    val rows = doc.getJSONObject("tiers").optJSONObject(tag) ?: return emptyList()
+    val high = rows.getJSONArray("trig")
+    val low = rows.getJSONArray("clr")
+    val targets = rows.getJSONArray("target")
+    return List(targets.length()) { i ->
+        Tier(degrees(high.getString(i)), degrees(low.getString(i)), targets.getString(i))
     }
-    val high = values("trig")
-    val low = values("clr")
-    val targets = values("target")
-    if (
-        high.size != targets.size ||
-            low.size != targets.size ||
-            (high + low + targets).any { it.toIntOrNull() == null }
-    )
-        return emptyList()
-    return targets.indices.map { Tier(degrees(high[it]), degrees(low[it]), targets[it]) }
 }
 
 private fun Limit.display(v: String): String =
@@ -1632,19 +1611,11 @@ private fun PerformanceForm(
                 item(key = "loading") { PerfLoading(Modifier.fillMaxWidth()) }
             } else if (supportsFrequency(mode)) {
                 draft.devices.forEachIndexed { di, d ->
+                    if (dest.file.isNotEmpty() && initial[di].isEmpty()) return@forEachIndexed
                     item(key = d.id, contentType = if (d.id == "boost") "boost" else "frequency") {
-                        if (dest.file.isNotEmpty() && initial[di].isEmpty())
-                            Text(
-                                "${d.name} · 此文件无可编辑档位",
-                                Modifier.padding(12.dp),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant,
-                            )
-                        else if (d.tiers.isNotEmpty()) {
-                            val i = (positions[d.id] ?: 0).coerceIn(0, d.tiers.lastIndex)
-                            InlineTier(d, i, initial[di], modified[di].value, ::checkpoint) {
-                                positions[d.id] = it
-                            }
+                        val i = (positions[d.id] ?: 0).coerceIn(0, d.tiers.lastIndex)
+                        InlineTier(d, i, initial[di], modified[di].value, ::checkpoint) {
+                            positions[d.id] = it
                         }
                     }
                 }
