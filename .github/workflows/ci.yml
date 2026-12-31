@@ -74,13 +74,16 @@ jobs:
           rustup toolchain install stable --profile minimal --target aarch64-unknown-linux-musl
           rustup default stable
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK Platform 37.2 and Build Tools 37.0.0
+      - name: Install SDK Platform 37.2 and Build Tools 37.0.0 (use runner preinstalled SDK)
         run: |
-          (yes | sdkmanager --licenses >/dev/null) || true
-          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          echo "Using sdkmanager: $SDKMANAGER (SDK_ROOT=$SDK_ROOT)"
+          (yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null) || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.2" "build-tools;37.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
       - name: lintRelease and assembleDebug
         run: |
