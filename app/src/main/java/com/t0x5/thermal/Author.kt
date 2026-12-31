@@ -1,7 +1,6 @@
 package com.t0x5.thermal
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,19 +60,11 @@ internal fun MaintainerRow() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(
-            Modifier.size(42.dp)
-                .clip(if (mi) CircleShape else RoundedCornerShape(14.dp))
-                .background(if (mi) c.primary.copy(alpha = .14f) else c.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "T",
-                fontWeight = FontWeight.Bold,
-                fontSize = 19.sp,
-                color = if (mi) c.primary else c.onPrimaryContainer,
-            )
-        }
+        Image(
+            painterResource(R.drawable.maintainer_avatar),
+            null,
+            Modifier.size(42.dp).clip(if (mi) CircleShape else RoundedCornerShape(14.dp)),
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 "T0X5",

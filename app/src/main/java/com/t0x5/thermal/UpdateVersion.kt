@@ -3,12 +3,12 @@ package com.t0x5.thermal
 /** Pure helpers for update checks; no Android or Compose imports so kotlinc checks can run them. */
 internal object UpdateVersion {
     /**
-     * Upstream-following base version plus optional fork suffix, e.g. `v1.2.12-t0x5.1`.
+     * Upstream-following base version plus optional fork suffix, e.g. `v1.2.12-t0x5.v1`.
      */
     val stable =
         Regex("[vV]?[0-9]+(?:\\.[0-9]+){1,3}(?:-[0-9A-Za-z]+(?:\\.[0-9A-Za-z]+)*)?")
     private val cargoVersion = Regex("""(?m)^\s*version\s*=\s*"([^"]+)"\s*$""")
-    private val forkSerial = Regex("""(?i)^t0x5\.(\d+)$""")
+    private val forkSerial = Regex("""(?i)^t0x5\.v?(\d+)$""")
 
     data class Parsed(val base: List<Int>, val suffix: String?)
 
@@ -34,7 +34,8 @@ internal object UpdateVersion {
     }
 
     /**
-     * True when remote is newer for this fork: base numeric parts first, then `t0x5.N` serial.
+     * True when remote is newer for this fork: base numeric parts first, then `t0x5.vN` serial
+     * (legacy `t0x5.N` is accepted too).
      * A plain upstream base (no suffix) at the same base is not newer than a fork build.
      */
     fun newer(remote: String, current: String): Boolean {
@@ -52,7 +53,7 @@ internal object UpdateVersion {
         }
     }
 
-    /** Normalized upstream base, e.g. `v1.2.12` for `v1.2.12-t0x5.1`. */
+    /** Normalized upstream base, e.g. `v1.2.12` for `v1.2.12-t0x5.v1`. */
     fun base(version: String): String = "v" + parse(version).base.joinToString(".")
 
     /** Reads [package] version from core/Cargo.toml text, rejecting non version strings. */
