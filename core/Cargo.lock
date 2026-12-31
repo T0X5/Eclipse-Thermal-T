@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "eclipse"
-version = "1.2.12-t0x5.v0.7"
+version = "1.2.12-t0x5.v0.8"
 dependencies = [
  "aes",
  "cbc",

@@ -422,6 +422,7 @@ private fun BatteryWater(
             label = "batteryWaterSpeed",
         )
     val phase = remember { mutableFloatStateOf(0f) }
+    val sweepPhase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         val motion = coroutineContext[MotionDurationScale]
         var last = 0L
@@ -430,8 +431,10 @@ private fun BatteryWater(
             if (last != 0L) {
                 val dt = ((now - last) / 1e9f).coerceIn(0f, .05f)
                 val factor = motion?.scaleFactor ?: 1f
-                if (factor > 0f)
+                if (factor > 0f) {
                     phase.floatValue = (phase.floatValue + dt * speed * factor / 5.2f) % 1f
+                    sweepPhase.floatValue = (sweepPhase.floatValue + dt * factor / 9f) % 1f
+                }
             }
             last = now
         }
@@ -513,9 +516,10 @@ private fun BatteryWater(
         )
         if (charging) {
             // Moving light band sweeping across the water to signal charging.
-            val sweep = ((p * 1.4f) % 1f) * 1.7f - .35f
-            val cx = w * sweep
-            val band = w * .24f
+            val sp = sweepPhase.floatValue
+            val eased = sp * sp * (3f - 2f * sp)
+            val cx = w * (eased * 2.2f - .6f)
+            val band = w * .32f
             val skew = h * .55f
             val bandPath =
                 Path().apply {
@@ -532,7 +536,9 @@ private fun BatteryWater(
                         Brush.horizontalGradient(
                             listOf(
                                 Color.Transparent,
-                                Color.White.copy(alpha = if (dark) .30f else .38f),
+                                Color.White.copy(alpha = if (dark) .07f else .09f),
+                                Color.White.copy(alpha = if (dark) .18f else .24f),
+                                Color.White.copy(alpha = if (dark) .07f else .09f),
                                 Color.Transparent,
                             ),
                             startX = cx - band - skew,
