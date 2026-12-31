@@ -1,6 +1,11 @@
 package com.t0x5.thermal
 
 import android.os.Build
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.animation.core.MutableTransitionState
@@ -14,13 +19,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent as MiRow
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiButtons
@@ -281,10 +293,77 @@ private fun TierBars(count: Int, accent: Color, selected: Boolean) {
 }
 
 @Composable
+private fun rememberTilt(): State<Offset> {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val lifecycle = view.findViewTreeLifecycleOwner()?.lifecycle
+    val tilt = remember { mutableStateOf(Offset.Zero) }
+    DisposableEffect(context, lifecycle) {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val sensor = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        var sx = 0f
+        var sy = 0f
+        var lastAt = 0L
+        val listener =
+            object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    if (event.sensor.type != Sensor.TYPE_ACCELEROMETER) return
+                    val now = System.nanoTime()
+                    if (now - lastAt < 33_000_000L) return
+                    lastAt = now
+                    val ax = event.values[0]
+                    val ay = event.values[1]
+                    val az = event.values[2]
+                    val norm = kotlin.math.sqrt(ax * ax + ay * ay + az * az).coerceAtLeast(1f)
+                    val tx = (ax / norm).coerceIn(-1f, 1f)
+                    val ty = (az / norm).coerceIn(-1f, 1f)
+                    sx += (tx - sx) * .18f
+                    sy += (ty - sy) * .18f
+                    tilt.value = Offset(sx, sy)
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+        var registered = false
+        fun start() {
+            if (!registered && manager != null && sensor != null) {
+                manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+                registered = true
+            }
+        }
+
+        fun stop() {
+            if (registered) {
+                manager?.unregisterListener(listener)
+                registered = false
+            }
+        }
+
+        val observer =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START -> start()
+                    Lifecycle.Event.ON_STOP -> stop()
+                    else -> Unit
+                }
+            }
+        lifecycle?.addObserver(observer)
+        if (lifecycle == null || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) start()
+        onDispose {
+            lifecycle?.removeObserver(observer)
+            stop()
+        }
+    }
+    return tilt
+}
+
+@Composable
 private fun BatteryWater(
     level: Int,
     color: Color,
     dark: Boolean,
+    charging: Boolean,
+    tilt: State<Offset>,
     modifier: Modifier = Modifier,
 ) {
     val fill by
@@ -293,18 +372,27 @@ private fun BatteryWater(
             animationSpec = tween(900, easing = FastOutSlowInEasing),
             label = "batteryWaterFill",
         )
-    val transition = rememberInfiniteTransition(label = "batteryWaterWave")
-    val phase by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(5200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-            label = "batteryWaterPhase",
+    val speed by
+        animateFloatAsState(
+            targetValue = if (charging) 2.2f else 1f,
+            animationSpec = tween(500),
+            label = "batteryWaterSpeed",
         )
+    val phase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val motion = coroutineContext[MotionDurationScale]
+        var last = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            if (last != 0L) {
+                val dt = ((now - last) / 1e9f).coerceIn(0f, .05f)
+                val factor = motion?.scaleFactor ?: 1f
+                if (factor > 0f)
+                    phase.floatValue = (phase.floatValue + dt * speed * factor / 5.2f) % 1f
+            }
+            last = now
+        }
+    }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -313,48 +401,130 @@ private fun BatteryWater(
         val surface = h * (1f - fraction)
         val amp = (h * .05f).coerceIn(4.dp.toPx(), 11.dp.toPx())
         val tau = (2.0 * Math.PI).toFloat()
-        fun wave(cycles: Float, dir: Float, offset: Float, scale: Float): Path {
+        val p = phase.floatValue
+        val t = tilt.value
+        val slope = t.x.coerceIn(-1f, 1f) * h * .16f
+        val steps = 44
+
+        fun height(x: Float, cycles: Float, dir: Float, offset: Float, scale: Float): Float =
+            surface +
+                offset +
+                slope * (x / w - .5f) +
+                amp *
+                    scale *
+                    kotlin.math.sin(tau * (cycles * x / w + dir * p) + .6f)
+
+        fun wave(
+            cycles: Float,
+            dir: Float,
+            offset: Float,
+            scale: Float,
+            closed: Boolean,
+        ): Path {
             val path = Path()
-            path.moveTo(0f, h)
-            val steps = 44
-            for (i in 0..steps) {
+            path.moveTo(0f, height(0f, cycles, dir, offset, scale))
+            for (i in 1..steps) {
                 val x = w * i / steps
-                val y =
-                    surface +
-                        offset +
-                        amp *
-                            scale *
-                            kotlin.math.sin(tau * (cycles * x / w + dir * phase) + .6f)
-                path.lineTo(x, y)
+                path.lineTo(x, height(x, cycles, dir, offset, scale))
             }
-            path.lineTo(w, h)
-            path.close()
+            if (closed) {
+                path.lineTo(w, h)
+                path.lineTo(0f, h)
+                path.close()
+            }
             return path
         }
+
+        val lift = if (charging) .05f else 0f
         drawPath(
-            wave(cycles = 1.15f, dir = 1f, offset = 0f, scale = 1.15f),
+            wave(1.15f, 1f, 0f, 1.15f, true),
             brush =
                 Brush.verticalGradient(
                     listOf(
-                        color.copy(alpha = if (dark) .22f else .16f),
-                        color.copy(alpha = if (dark) .38f else .28f),
+                        color.copy(alpha = ((if (dark) .22f else .16f) + lift).coerceAtMost(.6f)),
+                        color.copy(alpha = ((if (dark) .38f else .28f) + lift).coerceAtMost(.65f)),
                     ),
                     startY = surface - amp,
                     endY = h,
                 ),
         )
         drawPath(
-            wave(cycles = 1.65f, dir = -1f, offset = amp * .55f, scale = .82f),
+            wave(1.65f, -1f, amp * .55f, .82f, true),
             brush =
                 Brush.verticalGradient(
                     listOf(
-                        color.copy(alpha = if (dark) .34f else .25f),
-                        color.copy(alpha = if (dark) .50f else .38f),
+                        color.copy(alpha = ((if (dark) .34f else .25f) + lift).coerceAtMost(.7f)),
+                        color.copy(alpha = ((if (dark) .50f else .38f) + lift).coerceAtMost(.75f)),
                     ),
                     startY = surface,
                     endY = h,
                 ),
         )
+        drawPath(
+            wave(1.65f, -1f, amp * .55f, .82f, false),
+            color = color.copy(alpha = if (charging) .62f else if (dark) .34f else .24f),
+            style = Stroke(width = 1.2.dp.toPx()),
+        )
+        if (charging) {
+            val count = 12
+            for (i in 0 until count) {
+                val seed = (i * .618034f) % 1f
+                val bx = w * (.10f + seed * .80f)
+                val localSurface = height(bx, 1.65f, -1f, amp * .55f, .82f)
+                val cycle = ((p * (1.5f + (i % 3) * .22f)) + i * .173f) % 1f
+                val bottom = h - 2.dp.toPx()
+                val by = bottom - cycle * (bottom - localSurface)
+                if (by > localSurface + 1.dp.toPx()) {
+                    val r = (1.4f + (i % 4) * .6f).dp.toPx()
+                    val fade = (1f - cycle * .75f).coerceIn(0f, 1f)
+                    drawCircle(
+                        Color.White.copy(alpha = (if (dark) .42f else .36f) * fade),
+                        r,
+                        Offset(bx + kotlin.math.sin(cycle * tau + i) * 2.dp.toPx(), by),
+                    )
+                    drawCircle(color.copy(alpha = .55f * fade), r * .42f, Offset(bx, by))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatteryStatusPill(
+    text: String,
+    color: Color,
+    dark: Boolean,
+    charging: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val pulse =
+        if (charging)
+            rememberInfiniteTransition(label = "chargePill").animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec =
+                    infiniteRepeatable(
+                        animation = tween(1000, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                label = "chargePillPulse",
+            )
+        else null
+    Box(
+        modifier
+            .graphicsLayer {
+                pulse?.let {
+                    val p = it.value.coerceIn(0f, 1f)
+                    scaleX = 1f + .04f * p
+                    scaleY = 1f + .04f * p
+                    alpha = .78f + .22f * p
+                }
+            }
+            .clip(CircleShape)
+            .background(color.copy(alpha = if (dark) .18f else .14f))
+            .padding(horizontal = 9.dp, vertical = 3.dp)
+    ) {
+        MiText(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = color)
     }
 }
 
@@ -364,6 +534,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
     val dark = isSystemInDarkTheme()
     val pct = level.intValue
     val chargingNow by charging
+    val tilt = rememberTilt()
     val running = vm.linked && vm.service == "running"
     val enabled = !vm.modeBlocked && vm.linked && !vm.conflict
     val neutral = c.onSurfaceVariantSummary
@@ -406,7 +577,12 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
             insideMargin = PaddingValues(0.dp),
             colors =
                 MiCards.defaultColors(
-                    color = lerp(c.surfaceContainer, waveColor, if (dark) .14f else .09f)
+                    color =
+                        lerp(
+                            c.surfaceContainer,
+                            waveColor,
+                            (if (dark) .14f else .09f) + if (chargingNow) .03f else 0f,
+                        )
                 ),
         ) {
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(MiCorners.hero))) {
@@ -414,6 +590,8 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                     pct,
                     waveColor,
                     dark,
+                    chargingNow,
+                    tilt,
                     Modifier.matchParentSize(),
                 )
                 Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
@@ -424,6 +602,9 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                         null,
                         Modifier.offset(x = 14.dp, y = 10.dp).size(118.dp).graphicsLayer {
                             rotationZ = 12f
+                            val t = tilt.value
+                            translationX = -t.x * 10.dp.toPx()
+                            translationY = t.y * 8.dp.toPx()
                         },
                         tint = waveColor.copy(alpha = .19f),
                     )
@@ -445,23 +626,18 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                             color = tone,
                         )
                         Spacer(Modifier.weight(1f))
-                        Box(
-                            Modifier.clip(CircleShape)
-                                .background(waveColor.copy(alpha = if (dark) .18f else .14f))
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
-                        ) {
-                            MiText(
+                        BatteryStatusPill(
+                            text =
                                 when {
                                     pct < 0 -> "电量 —"
                                     chargingNow && pct >= 100 -> "已充满 100%"
                                     chargingNow -> "充电中 $pct%"
                                     else -> "电量 $pct%"
                                 },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = waveColor,
-                            )
-                        }
+                            color = waveColor,
+                            dark = dark,
+                            charging = chargingNow,
+                        )
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
