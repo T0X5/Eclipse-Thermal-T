@@ -55,6 +55,8 @@ jobs:
           java -jar /tmp/mode-check.jar
           kotlinc app/src/main/java/com/t0x5/thermal/DockMotion.kt checks/DockCheck.kt -include-runtime -d /tmp/dock-check.jar
           java -jar /tmp/dock-check.jar
+          kotlinc app/src/main/java/com/t0x5/thermal/DockMetrics.kt checks/DockMetricsCheck.kt -include-runtime -d /tmp/dock-metrics-check.jar
+          java -jar /tmp/dock-metrics-check.jar
 
   android:
     name: Android lintRelease and assembleDebug

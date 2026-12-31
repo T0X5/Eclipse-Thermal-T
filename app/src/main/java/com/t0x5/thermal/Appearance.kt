@@ -69,11 +69,25 @@ internal fun EclipseTheme(vm: Dashboard, content: @Composable () -> Unit) {
     val window = LocalActivity.current?.window
     val view = LocalView.current
     DisposableEffect(window, view, dark) {
-        if (window != null)
+        if (window != null) {
+            @Suppress("DEPRECATION")
+            run {
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                @Suppress("DEPRECATION")
+                window.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                window.isNavigationBarContrastEnforced = false
+                window.isStatusBarContrastEnforced = false
+            }
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark
             }
+        }
         onDispose {}
     }
     val mi = vm.miuix

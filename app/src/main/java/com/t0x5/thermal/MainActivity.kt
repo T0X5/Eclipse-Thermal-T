@@ -230,14 +230,11 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
         if (overlay && vm.blurBar && glassAvailable)
             rememberLayerBackdrop(backgroundColor = MaterialTheme.colorScheme.surface)
         else null
-    val reserve =
-        when {
-            !overlay -> 0.dp
-            vm.floating -> 64.dp + dockGap() + 10.dp
-            else -> 68.dp
-        }
+    val navBottom = dockNavBottom()
+    val reserve = DockMetrics.reserve(overlay, vm.floating, navBottom.value).dp
+    val snackbarReserve = DockMetrics.snackbarReserve(reserve.value, navBottom.value).dp
     AppScaffold(
-        snackbarHost = { AppNotice(vm, mi, Modifier.padding(bottom = reserve)) },
+        snackbarHost = { AppNotice(vm, mi, Modifier.padding(bottom = snackbarReserve)) },
         bottomBar = {
             if (dockVisible && !overlay)
                 Box(Modifier) {
@@ -263,7 +260,22 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
                 }
         },
     ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
+        val layoutDir = LocalLayoutDirection.current
+        val contentModifier =
+            if (overlay)
+                Modifier.padding(
+                    start = insets.calculateLeftPadding(layoutDir),
+                    top = insets.calculateTopPadding(),
+                    end = insets.calculateRightPadding(layoutDir),
+                    bottom = 0.dp,
+                )
+            else Modifier.padding(insets)
+        Box(
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .then(contentModifier)
+                .imePadding()
+        ) {
             CompositionLocalProvider(LocalDockSpace provides reserve) {
                 val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                 AnimatedContent(

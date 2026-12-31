@@ -35,9 +35,12 @@ import top.yukonga.miuix.kmp.blur.*
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 @Composable
-internal fun dockGap(): Dp =
-    if (WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() > 0.dp) 8.dp
-    else 28.dp
+internal fun dockNavBottom(): Dp =
+    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+@Composable
+internal fun dockGap(navBottom: Dp = dockNavBottom(), floating: Boolean = true): Dp =
+    DockMetrics.dockBottomMargin(navBottom.value, floating).dp
 
 internal val LocalDockSpace = compositionLocalOf { 0.dp }
 internal val glassAvailable
@@ -182,7 +185,8 @@ internal fun Dock(
                     else -> .80f
                 }
         )
-    val bottom = if (preview) 0.dp else dockGap()
+    val navBottom = if (preview) 0.dp else dockNavBottom()
+    val bottom = if (preview) 0.dp else dockGap(navBottom)
     val frame =
         if (floating)
             Modifier.padding(horizontal = if (preview) 12.dp else 28.dp)
@@ -336,7 +340,7 @@ internal fun Dock(
                 )
             )
         }
-    Box(frame.fillMaxWidth().height(if (floating) 64.dp else 68.dp)) {
+    Box(frame.fillMaxWidth().height(if (floating) 64.dp else 68.dp + navBottom)) {
         Box(
             Modifier.matchParentSize()
                 .graphicsLayer {
@@ -352,7 +356,12 @@ internal fun Dock(
                 .then(edge)
                 .clip(shape)
         )
-        Box(Modifier.fillMaxSize().padding(4.dp).then(gesture)) {
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (floating) Modifier else Modifier.padding(bottom = navBottom))
+                .padding(4.dp)
+                .then(gesture)
+        ) {
             Box(
                 Modifier.matchParentSize().graphicsLayer {
                     translationX = 4.dp.toPx() * visual.shift * if (rtl) -1f else 1f
