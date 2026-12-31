@@ -1,6 +1,6 @@
 # 第三方组件
 
-- 项目基于 [Asphyxia-QAQ/Eclipse-Thermal](https://github.com/Asphyxia-QAQ/Eclipse-Thermal) 修改，保留 [GPL v3](LICENSE)。本分支改为 Kotlin / Compose 独立应用，重写了配置读写、状态管理及交互。
+- 项目基于 [Asphyxia-QAQ/Eclipse-Thermal](https://github.com/Asphyxia-QAQ/Eclipse-Thermal) 与直接上游 [Asphyxia-QAQ/Eclipse-Thermal-Android](https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android)（v1.2.12）修改，保留 [GPL v3](LICENSE)。Kotlin / Compose 独立应用由原作者重写配置读写、状态管理及交互；本仓库（[T0X5/Eclipse-Thermal-T](https://github.com/T0X5/Eclipse-Thermal-T)）在其基础上独立二开维护。
 - [MIUIX](https://github.com/compose-miuix-ui/miuix)、AndroidX、Jetpack Compose、Kotlin、kotlinx.coroutines、Gradle Wrapper：[Apache License 2.0](licenses/Apache-2.0.txt)。另见 [Gradle NOTICE](licenses/Gradle-NOTICE.txt)。
 - 悬浮导航参考 KernelSU Manager 的 FloatingBottomBar 和 DampedDragAnimation，参见 README。
 

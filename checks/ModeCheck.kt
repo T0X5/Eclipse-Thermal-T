@@ -1,4 +1,4 @@
-package com.eclipse.thermal
+package com.t0x5.thermal
 
 fun main() {
     var now = 100L

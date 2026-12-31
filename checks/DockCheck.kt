@@ -1,4 +1,4 @@
-package com.eclipse.thermal
+package com.t0x5.thermal
 
 import kotlin.math.abs
 

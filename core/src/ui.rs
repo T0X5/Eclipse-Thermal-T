@@ -277,6 +277,9 @@ impl Context {
             let mut write = || -> Res<usize> {
                 let mut written = Vec::new();
                 let mut store = |path: PathBuf, bytes: &[u8]| -> Res<()> {
+                    if fs::read(&path).ok().as_deref() == Some(bytes) {
+                        return Ok(());
+                    }
                     storage::replace(&path, bytes, if sys { 0o771 } else { 0o644 })?;
                     written.push(path);
                     Ok(())
@@ -321,7 +324,7 @@ impl Context {
             };
             result[key] = json!(count);
         }
-        if freq && result["sys"].as_u64().unwrap_or_default() > 0 && !apply::restart_thermald() {
+        if result["sys"].as_u64().unwrap_or_default() > 0 && !apply::restart_thermald() {
             return Err("配置已写入，未确认温控服务完成重启，请刷新检查".into());
         }
         result["hit"] = json!(hit);

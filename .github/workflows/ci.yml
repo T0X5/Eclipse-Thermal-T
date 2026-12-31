@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Rust tests, clippy and core regression
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target aarch64-unknown-linux-musl
+          rustup default stable
+
+      - name: Rust unit tests and clippy
+        working-directory: core
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Cross-build aarch64 musl release binary
+        working-directory: core
+        run: |
+          LLD="$(find "$(rustc --print sysroot)" -name rust-lld -type f | head -n 1)"
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$LLD" \
+            cargo build --locked --release --target aarch64-unknown-linux-musl
+
+      - name: Core regression on host target (synthetic fixture, no live writes)
+        working-directory: core
+        run: cargo build --locked --release
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target-host
+
+      - name: Run CLI regression and standalone Kotlin checks
+        env:
+          ECLIPSE_TEST_BINARY: ${{ github.workspace }}/target-host/release/eclipse
+        run: |
+          python3 checks/regression.py
+          kotlinc app/src/main/java/com/t0x5/thermal/ModeGate.kt checks/ModeCheck.kt -include-runtime -d /tmp/mode-check.jar
+          java -jar /tmp/mode-check.jar
+          kotlinc app/src/main/java/com/t0x5/thermal/DockMotion.kt checks/DockCheck.kt -include-runtime -d /tmp/dock-check.jar
+          java -jar /tmp/dock-check.jar
+
+  android:
+    name: Android lintRelease and assembleDebug
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Install Rust musl target
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-unknown-linux-musl
+          rustup default stable
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK Platform 37.2 and Build Tools 37.0.0
+        run: |
+          (yes | sdkmanager --licenses >/dev/null) || true
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
+
+      - name: lintRelease and assembleDebug
+        run: |
+          LLD="$(find "$(rustc --print sysroot)" -name rust-lld -type f | head -n 1)"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$LLD"
+          ./gradlew :app:lintRelease :app:assembleDebug --no-daemon --stacktrace

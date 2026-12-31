@@ -2,7 +2,7 @@
 
 <img src="assets/icon.png" width="180" height="180" alt="定制温控图标">
 
-<h1><b>定制温控</b></h1>
+<h1><b>定制温控T</b></h1>
 
 ### 面向小米与 REDMI 设备的独立温控加解密修改编辑应用
 
@@ -15,12 +15,12 @@
 
 </div>
 
-[stars-badge]: https://img.shields.io/github/stars/Asphyxia-QAQ/Eclipse-Thermal-Android?style=for-the-badge&logo=github
-[stars-url]: https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android
-[release-badge]: https://img.shields.io/github/v/release/Asphyxia-QAQ/Eclipse-Thermal-Android?style=for-the-badge&logo=android&label=Release
-[release-url]: https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android/releases/latest
-[download-badge]: https://img.shields.io/github/downloads/Asphyxia-QAQ/Eclipse-Thermal-Android/total?style=for-the-badge&logo=download
-[download-url]: https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android/releases
+[stars-badge]: https://img.shields.io/github/stars/T0X5/Eclipse-Thermal-T?style=for-the-badge&logo=github
+[stars-url]: https://github.com/T0X5/Eclipse-Thermal-T
+[release-badge]: https://img.shields.io/github/v/release/T0X5/Eclipse-Thermal-T?style=for-the-badge&logo=android&label=Release
+[release-url]: https://github.com/T0X5/Eclipse-Thermal-T/releases
+[download-badge]: https://img.shields.io/github/downloads/T0X5/Eclipse-Thermal-T/total?style=for-the-badge&logo=download
+[download-url]: https://github.com/T0X5/Eclipse-Thermal-T/releases
 [license-badge]: https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge
 [license-url]: LICENSE
 [kotlin-badge]: https://img.shields.io/badge/UI-Kotlin%20%2B%20Compose-blue?style=for-the-badge&logo=kotlin
@@ -32,13 +32,21 @@
 
 > 面向小米与 REDMI 设备的独立 Root 温控工具：读取、解密、修改、编辑并应用配置，无需刷入模块。
 
-`定制温控`基于 Kotlin、Jetpack Compose 与 Rust，提供原生界面和配置处理能力。
+`定制温控T`基于 Kotlin、Jetpack Compose 与 Rust，提供原生界面和配置处理能力。
+
+> 本仓库是 [Asphyxia-QAQ/Eclipse-Thermal-Android](https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android)（基线 `v1.2.12`）的独立二开分支，由 **T0X5** 维护，采用 GPL-3.0 开源。
+>
+> 二开基线改动：
+> - 独立包名 `com.t0x5.thermal`、应用名「定制温控T」，与上游签名互不冲突（可并存安装，但请勿同时用两个应用管理温控；Root 权限需单独授权给「定制温控T」）。
+> - 更新检查仅指向本仓库 Releases，且**仅手动触发**（不再在启动时自动检查）；移除上游 QQ 群入口；关于页保留原作者署名并新增二开维护者信息。
+> - 编辑器保存写入系统目录时，若内容确有变化会自动重启 `mi_thermald` 立即生效；内容未变化时幂等跳过写入和重启（仅写本地模板仍不重启）。
+> - 回归脚本对齐当前模式切换安全拦截规则，并内置合成测试数据生成器与 GitHub Actions CI。
 
 ## **四种模式**
 
 生成定制模板时，密文沿用各文件原有的密钥，明文（如部分机型的 `thermal-chg-only.conf`）使用同目录中最常用的密钥加密。
 
-切换定制模式前会清空 `/data/vendor/thermal/config/`，包括隐藏文件和子目录。仅在写入期间临时保留旧内容用于失败回滚；切换成功后删除。请提前导出需要保留的数据。
+切换定制模式会替换 `/data/vendor/thermal/config/` 中的受管温控配置；若目录中存在未管理的文件、子目录或符号链接，切换会被安全拦截并提示，不会强行删除。「恢复官方温控」才会解锁并清理目录（保留 `map` 配置）。请提前导出需要保留的数据。
 
 - ### **夏日限定（cool）**
 
@@ -78,7 +86,7 @@
 
 - **温控管理**：查看电池温度、服务状态和模式；恢复官方温控时自动解除配置锁定。
 - **性能调节**：夏日限定和深度定制支持按场景调整 CPU、GPU、Boost 及高温停用核心；修改前先预览。
-- **原生编辑器**：支持配置解密、搜索、区域定位、语法高亮、撤销与重做，增量处理长文档。
+- **原生编辑器**：支持配置解密、搜索、区域定位、语法高亮、撤销与重做；保存到系统配置且有实际改动时自动重启温控服务生效。
 - **主题与工具**：MIUIX / MD3E、深色模式、Monet 自定义强调色、液态玻璃悬浮底栏、模板生成、配置锁定和批量处理。
 
 ## **适用范围**
@@ -95,11 +103,11 @@
 
 ## **安装与升级**
 
-前往 [Releases](https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android/releases) 下载 APK，安装后授予 Root 权限。
+前往本仓库 [Releases](https://github.com/T0X5/Eclipse-Thermal-T/releases) 下载 APK（或使用自行构建的 Release 包），安装后单独授予 Root 权限。
 
-旧测试版使用 Android 调试签名，与 1.1.0 的正式签名不同：请先备份并恢复官方温控，卸载旧测试版，再安装正式版。之后正式版本可直接覆盖更新。
+包名 `com.t0x5.thermal` 与上游不同、签名独立，可与上游安装包并存；同一设备同一时间请只用一个应用管理温控。本分支后续版本之间使用同一签名可直接覆盖升级。
 
-**卸载前**：先备份需要保留的配置，到「温控 → 恢复官方温控」，确认服务正常后再卸载。此操作会自动解锁并清空 `/data/vendor/thermal/config/`，包括隐藏文件、子目录和第三方文件，不另做备份。随后重启温控服务，系统可能重新生成原厂文件。
+**卸载前**：先备份需要保留的配置，到「温控 → 恢复官方温控」，确认服务正常后再卸载。此操作会自动解锁并清空 `/data/vendor/thermal/config/` 中的隐藏文件、子目录和第三方文件（保留 `thermal-map.conf` 等 `map` 文件），不另做备份。随后重启温控服务，系统可能重新生成原厂文件。
 
 ## **数据目录**
 
@@ -115,8 +123,8 @@
 
 ```bash
 # Clone
-git clone https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android.git
-cd Eclipse-Thermal-Android
+git clone https://github.com/T0X5/Eclipse-Thermal-T.git
+cd Eclipse-Thermal-T
 
 # Rust target
 rustup target add aarch64-unknown-linux-musl
@@ -126,15 +134,27 @@ export CARGO="$(command -v cargo)"
 ./gradlew :app:assembleDebug
 ```
 
-`ANDROID_HOME` 需指向 Android SDK。Gradle 会调用 Cargo 编译 ARM64 静态可执行文件，并作为 `libeclipse.so` 打入 APK。跨架构构建若缺少链接器，可通过 `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER` 指定交叉链接器，例如 Rust 工具链提供的 `rust-lld`。
+`ANDROID_HOME` 需指向 Android SDK。Gradle 会调用 Cargo 编译 ARM64 静态可执行文件，并作为 `libeclipse.so` 打入 APK。跨架构构建若缺少链接器，可通过 `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER` 指定链接器完整路径。推荐使用 Rust 工具链自带的 `rust-lld`（musl target 自带静态 libc，无需额外交叉 gcc），例如 `export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$(find "$(rustc --print sysroot)" -name rust-lld -type f | head -n 1)"`。
 
 ### 测试
 
 ```bash
 (cd core && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings)
+
+# 编译 musl release 核心（脚本会自动在 core/target 下查找），或用 ECLIPSE_TEST_BINARY 指定路径
+cd core && CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$(find "$(rustc --print sysroot)" -name rust-lld -type f | head -n 1)" cargo build --locked --release --target aarch64-unknown-linux-musl && cd ..
+
+# 无参数时自动生成合成四模式夹具，全程在临时目录运行，不写真实系统目录
+python3 checks/regression.py
+
+# 纯 Kotlin 逻辑检查（需本机有 kotlinc）
+kotlinc app/src/main/java/com/t0x5/thermal/ModeGate.kt checks/ModeCheck.kt -include-runtime -d /tmp/mode-check.jar && java -jar /tmp/mode-check.jar
+kotlinc app/src/main/java/com/t0x5/thermal/DockMotion.kt checks/DockCheck.kt -include-runtime -d /tmp/dock-check.jar && java -jar /tmp/dock-check.jar
+
 ./gradlew :app:lintRelease
 ```
 
+如已有自己的四模式模板目录，也可传给脚本：`python3 checks/regression.py <fixture目录>`（目录结构为 `<fixture目录>/<mode>/thermal-*.conf`）。
 ### 发布签名
 
 版本名读取 `core/Cargo.toml`，升级时同步更新 `core/Cargo.lock` 并递增 `app/build.gradle.kts` 的 `versionCode`。
@@ -147,6 +167,6 @@ export CARGO="$(command -v cargo)"
 
 ## **许可**
 
-本项目基于 [Asphyxia-QAQ / Eclipse-Thermal](https://github.com/Asphyxia-QAQ/Eclipse-Thermal) 改编，非上游官方发行版，独立维护于 **Eclipse-Thermal-Android**。
+本项目基于 [Asphyxia-QAQ / Eclipse-Thermal](https://github.com/Asphyxia-QAQ/Eclipse-Thermal) 与 [Asphyxia-QAQ / Eclipse-Thermal-Android](https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android)（原作者：苏疫杆菌 / @Asphyxia）二次开发，非上游官方发行版，由 **T0X5** 独立维护于 **Eclipse-Thermal-T**。
 
 采用 [GNU GPL v3](LICENSE)。发布二进制时，请同时提供该版本对应的完整源码与构建说明。第三方许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。

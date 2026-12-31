@@ -61,15 +61,15 @@ android {
             keyPassword = providers.environmentVariable("ECLIPSE_KEY_PASSWORD").get()
         }
     }
-    namespace = "com.eclipse.thermal"
+    namespace = "com.t0x5.thermal"
     buildToolsVersion = "37.0.0"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
-        applicationId = "com.eclipse.thermal"
+        applicationId = "com.t0x5.thermal"
         minSdk = 29
         targetSdk = 37
-        versionCode = 261229
+        versionCode = 261231
         versionName = "v$coreVersion"
     }
 
