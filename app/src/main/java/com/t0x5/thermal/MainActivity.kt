@@ -185,7 +185,7 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
         }
     }
     BackHandler(active && page != 0) { go(0) }
-    if (active && vm.updates.available == null && vm.showTemplateUpdate && vm.linked && !vm.busy && !vm.conflict && !dirty) {
+    if (active && vm.updates.available == null && vm.updates.upstreamAvailable == null && vm.showTemplateUpdate && vm.linked && !vm.busy && !vm.conflict && !dirty) {
         LaunchedEffect(Unit) { vm.noticeShown() }
         val later = { vm.showTemplateUpdate = false }
         AppDialog(

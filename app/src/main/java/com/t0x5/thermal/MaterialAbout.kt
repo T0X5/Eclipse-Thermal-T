@@ -115,6 +115,7 @@ internal fun MaterialAbout(updates: AppUpdates, back: () -> Unit) {
                         }
                     }
                     LinkRow(updates.label, update = true) { updates.check() }
+                    LinkRow(updates.upstreamLabel, update = true) { updates.checkUpstream() }
                     LinkRow("在 GitHub 查看源码", last = true) { context.openProject() }
                 }
             }

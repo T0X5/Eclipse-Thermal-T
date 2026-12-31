@@ -341,6 +341,10 @@ private fun AboutContent(
                         MaintainerRow()
                         ArrowPreference(title = updates.label, onClick = { updates.check() })
                         ArrowPreference(
+                            title = updates.upstreamLabel,
+                            onClick = { updates.checkUpstream() },
+                        )
+                        ArrowPreference(
                             title = "在 GitHub 查看源码",
                             onClick = { context.openProject() },
                         )
