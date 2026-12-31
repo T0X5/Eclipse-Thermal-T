@@ -154,11 +154,13 @@ private fun ModeTile(
     val pending = vm.switchingTo == id
     val style = HomeStyles.mode(id)
     val accent = Color(HomeStyles.modeAccent(id, dark) ?: 0xFF8B9BFF)
+    val danger = id == "danger"
     val targetColor =
         lerp(
             c.surfaceContainer,
             accent,
             when {
+                selected && danger -> if (dark) .46f else .28f
                 selected -> if (dark) .30f else .20f
                 else -> if (dark) .09f else .06f
             },
@@ -171,7 +173,11 @@ private fun ModeTile(
         )
     val tint by
         androidx.compose.animation.animateColorAsState(
-            if (selected) accent else c.onSurface,
+            when {
+                selected && danger -> if (dark) Color(0xFFFFE3E0) else Color(0xFF7F1D1D)
+                selected -> accent
+                else -> c.onSurface
+            },
             animationSpec = androidx.compose.animation.core.tween(175),
             label = "modeInk",
         )
@@ -182,8 +188,12 @@ private fun ModeTile(
                 .then(
                     if (selected)
                         Modifier.border(
-                            1.dp,
-                            accent.copy(alpha = if (dark) .46f else .36f),
+                            if (danger) 1.5.dp else 1.dp,
+                            accent.copy(
+                                alpha =
+                                    if (danger) (if (dark) .82f else .66f)
+                                    else (if (dark) .46f else .36f)
+                            ),
                             shape,
                         )
                     else Modifier
@@ -204,15 +214,25 @@ private fun ModeTile(
                 Box(
                     Modifier.size(36.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(accent.copy(alpha = if (selected) .24f else .14f))
+                        .background(
+                            if (danger && selected) accent
+                            else accent.copy(alpha = if (selected) .24f else .14f)
+                        )
                         .border(
                             1.dp,
-                            accent.copy(alpha = if (selected) .42f else .18f),
+                            accent.copy(
+                                alpha =
+                                    if (danger) (if (selected) .9f else .34f)
+                                    else (if (selected) .42f else .18f)
+                            ),
                             RoundedCornerShape(12.dp),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    MiIcon(icon, null, Modifier.size(22.dp), tint = accent)
+                    if (danger) {
+                        val glyph = if (selected) Color.White else accent
+                        DangerGlyph(glyph, Modifier.size(23.dp))
+                    } else MiIcon(icon, null, Modifier.size(22.dp), tint = accent)
                 }
                 Spacer(Modifier.weight(1f))
                 if (pending) MiText("切换中", fontSize = 12.sp, color = accent)
@@ -234,14 +254,17 @@ private fun ModeTile(
                     ) {
                         Box(
                             Modifier.size(22.dp)
-                                .background(accent.copy(alpha = .20f), CircleShape),
+                                .background(
+                                    if (danger) accent else accent.copy(alpha = .20f),
+                                    CircleShape,
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             MiIcon(
                                 remember { MiuixIcons.Symbol.Ok.toImageVector(weight = 620f) },
                                 "已选中",
                                 Modifier.size(15.dp),
-                                tint = accent,
+                                tint = if (danger) Color.White else accent,
                             )
                         }
                     }
@@ -289,6 +312,35 @@ private fun TierBars(count: Int, accent: Color, selected: Boolean) {
                     )
             )
         }
+    }
+}
+
+@Composable
+private fun DangerGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.8.dp.toPx()
+        val triangle =
+            Path().apply {
+                moveTo(w * .5f, h * .10f)
+                lineTo(w * .93f, h * .86f)
+                lineTo(w * .07f, h * .86f)
+                close()
+            }
+        drawPath(
+            triangle,
+            color,
+            style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(
+            color,
+            Offset(w * .5f, h * .36f),
+            Offset(w * .5f, h * .62f),
+            stroke,
+            StrokeCap.Round,
+        )
+        drawCircle(color, stroke * .85f, Offset(w * .5f, h * .75f))
     }
 }
 
@@ -366,12 +418,11 @@ private fun BatteryWater(
     tilt: State<Offset>,
     modifier: Modifier = Modifier,
 ) {
-    val fill by
-        animateFloatAsState(
-            targetValue = if (level < 0) 0f else level.coerceIn(0, 100) / 100f,
-            animationSpec = tween(900, easing = FastOutSlowInEasing),
-            label = "batteryWaterFill",
-        )
+    val fill = remember { Animatable(0f) }
+    LaunchedEffect(level) {
+        val target = if (level < 0) 0f else level.coerceIn(0, 100) / 100f
+        fill.animateTo(target, tween(durationMillis = 2400, easing = FastOutSlowInEasing))
+    }
     val speed by
         animateFloatAsState(
             targetValue = if (charging) 2.2f else 1f,
@@ -396,7 +447,7 @@ private fun BatteryWater(
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val fraction = fill
+        val fraction = fill.value
         if (fraction <= 0.001f || w <= 0f || h <= 0f) return@Canvas
         val surface = h * (1f - fraction)
         val amp = (h * .05f).coerceIn(4.dp.toPx(), 11.dp.toPx())
@@ -435,14 +486,16 @@ private fun BatteryWater(
             return path
         }
 
+        val shallow = lerp(color, Color.White, if (dark) .15f else .22f)
+        val deep = lerp(color, Color.Black, if (dark) .20f else .10f)
         val lift = if (charging) .05f else 0f
         drawPath(
             wave(1.15f, 1f, 0f, 1.15f, true),
             brush =
                 Brush.verticalGradient(
                     listOf(
-                        color.copy(alpha = ((if (dark) .22f else .16f) + lift).coerceAtMost(.6f)),
-                        color.copy(alpha = ((if (dark) .38f else .28f) + lift).coerceAtMost(.65f)),
+                        shallow.copy(alpha = ((if (dark) .22f else .16f) + lift).coerceAtMost(.6f)),
+                        deep.copy(alpha = ((if (dark) .38f else .28f) + lift).coerceAtMost(.65f)),
                     ),
                     startY = surface - amp,
                     endY = h,
@@ -454,7 +507,7 @@ private fun BatteryWater(
                 Brush.verticalGradient(
                     listOf(
                         color.copy(alpha = ((if (dark) .34f else .25f) + lift).coerceAtMost(.7f)),
-                        color.copy(alpha = ((if (dark) .50f else .38f) + lift).coerceAtMost(.75f)),
+                        deep.copy(alpha = ((if (dark) .50f else .38f) + lift).coerceAtMost(.75f)),
                     ),
                     startY = surface,
                     endY = h,
@@ -552,7 +605,13 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
             dark -> Color(0xFF63DBB2)
             else -> Color(0xFF087659)
         }
-    val waveColor = HomeStyles.batteryColor(pct, dark)?.let { Color(it) } ?: tone
+    val targetWaveColor = HomeStyles.batteryColor(pct, dark)?.let { Color(it) } ?: tone
+    val waveColor by
+        androidx.compose.animation.animateColorAsState(
+            targetValue = targetWaveColor,
+            animationSpec = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            label = "batteryWaveColor",
+        )
     val icons = remember {
         listOf(
             MiuixIcons.Symbol.CoolingFan.toImageVector(weight = 620f),

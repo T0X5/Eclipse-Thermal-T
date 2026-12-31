@@ -1,27 +1,35 @@
 package com.t0x5.thermal
 
+import kotlin.math.abs
+
 fun main() {
     check(HomeStyles.modes.map { it.tier } == listOf(1, 2, 3, 4))
     check(HomeStyles.modes.map { it.dark }.toSet().size == 4)
     check(HomeStyles.modes.map { it.light }.toSet().size == 4)
     check(HomeStyles.mode("cool")?.label == "清凉")
     check(HomeStyles.modeAccent("danger", true) != HomeStyles.modeAccent("danger", false))
+    check(HomeStyles.modeAccent("danger", true) == 0xFFFF3B30)
+    check(HomeStyles.modeAccent("danger", false) == 0xFFD92D20)
     check(HomeStyles.mode("official") == null)
 
-    fun bandAt(v: Int) = HomeStyles.battery(v)?.min
-    check(bandAt(-1) == null)
-    check(bandAt(100) == 80)
-    check(bandAt(80) == 80)
-    check(bandAt(79) == 60)
-    check(bandAt(60) == 60)
-    check(bandAt(59) == 40)
-    check(bandAt(40) == 40)
-    check(bandAt(39) == 20)
-    check(bandAt(20) == 20)
-    check(bandAt(19) == 0)
-    check(bandAt(0) == 0)
-    check(HomeStyles.battery(150)?.min == 80)
-    check(HomeStyles.batteryColor(42, true) == 0xFFFBBF24)
-    check(HomeStyles.batteryColor(42, false) == 0xFFD97706)
-    println("OK: four mode accents/tiers and five battery bands map correctly")
+    check(HomeStyles.batteryColor(-1, true) == null)
+    check(HomeStyles.batteryColor(0, true) == 0xFFF87171)
+    check(HomeStyles.batteryColor(100, true) == 0xFF34D399)
+    check(HomeStyles.batteryColor(150, true) == 0xFF34D399)
+    check(HomeStyles.batteryColor(25, true) == 0xFFFB923C)
+    check(HomeStyles.batteryColor(50, false) == 0xFFD97706)
+
+    val colors = (0..100).map { HomeStyles.batteryColor(it, true)!! }
+    check(colors.all { (it and 0xFF000000L) == 0xFF000000L })
+    check((0 until 100).all { colors[it] != colors[it + 1] })
+    fun diff(a: Long, b: Long): Int {
+        var sum = 0
+        for (shift in listOf(16, 8, 0)) {
+            sum += abs(((a shr shift) and 0xFF).toInt() - ((b shr shift) and 0xFF).toInt())
+        }
+        return sum
+    }
+    val maxStep = (0 until 100).maxOf { diff(colors[it], colors[it + 1]) }
+    check(maxStep < 30) { "battery gradient jumps too abruptly: $maxStep" }
+    println("OK: four mode accents (danger bright red), continuous battery gradient and tier mapping")
 }
