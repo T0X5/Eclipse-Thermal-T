@@ -16,11 +16,22 @@ fun main() {
     check(HomeStyles.mode("official") == null)
 
     check(HomeStyles.batteryColor(-1, true) == null)
-    check(HomeStyles.batteryColor(0, true) == 0xFFFF4D6D)
-    check(HomeStyles.batteryColor(100, true) == 0xFF2FE0A0)
-    check(HomeStyles.batteryColor(150, true) == 0xFF2FE0A0)
-    check(HomeStyles.batteryColor(25, true) == 0xFFE06FCD)
-    check(HomeStyles.batteryColor(50, false) == 0xFF3F6FE0)
+    check(HomeStyles.batteryColor(0, true) == 0xFFFF453A)
+    check(HomeStyles.batteryColor(0, false) == 0xFFD92D20)
+    check(HomeStyles.batteryColor(100, true) == 0xFF34D399)
+    check(HomeStyles.batteryColor(100, false) == 0xFF059669)
+    check(HomeStyles.batteryColor(150, true) == 0xFF34D399)
+    check(HomeStyles.batteryColor(25, true) == 0xFFFFAA0A)
+    check(HomeStyles.batteryColor(50, true) == 0xFFEDD913)
+    check(HomeStyles.batteryColor(50, false) == 0xFFCFB009)
+
+    check(HomeStyles.chargingColor(true) == 0xFF38E1FF)
+    check(HomeStyles.chargingColor(false) == 0xFF0EA5E9)
+    check(HomeStyles.batteryDisplayColor(-1, true, true) == null)
+    check(HomeStyles.batteryDisplayColor(50, false, true) == 0xFFEDD913)
+    check(HomeStyles.batteryDisplayColor(50, true, true) == 0xFF38E1FF)
+    check(HomeStyles.batteryDisplayColor(50, true, false) == 0xFF0EA5E9)
+    check(HomeStyles.batteryDisplayColor(100, true, true) == 0xFF34D399)
 
     val colors = (0..100).map { HomeStyles.batteryColor(it, true)!! }
     check(colors.all { (it and 0xFF000000L) == 0xFF000000L })
@@ -34,5 +45,5 @@ fun main() {
     }
     val maxStep = (0 until 100).maxOf { diff(colors[it], colors[it + 1]) }
     check(maxStep < 30) { "battery gradient jumps too abruptly: $maxStep" }
-    println("OK: four mode accents (danger flame), aurora battery gradient and tier mapping")
+    println("OK: level gradient (red->green), dedicated charging color, flame danger and tier mapping")
 }

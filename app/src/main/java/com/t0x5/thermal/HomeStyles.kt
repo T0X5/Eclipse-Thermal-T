@@ -30,21 +30,26 @@ internal object HomeStyles {
     /** Fire gradient (bright ember -> flame -> deep red) for the danger ("burning") tile. */
     val flameGradient = listOf(0xFFFFC857, 0xFFFF6A1F, 0xFFD7261E)
 
-    /** Aurora-like battery gradient stops from empty to full (no muddy amber). */
+    /** Battery-level gradient: red (empty) -> amber -> yellow -> lime -> green (full). */
     val batteryStops =
         listOf(
-            BatteryStop(0, 0xFFFF4D6D, 0xFFE8365A),
-            BatteryStop(12, 0xFFFF7A59, 0xFFF2613C),
-            BatteryStop(28, 0xFFD96CE8, 0xFFB24BD4),
-            BatteryStop(50, 0xFF5B8DEF, 0xFF3F6FE0),
-            BatteryStop(75, 0xFF22C7E8, 0xFF0EA9CC),
-            BatteryStop(100, 0xFF2FE0A0, 0xFF12B584),
+            BatteryStop(0, 0xFFFF453A, 0xFFD92D20),
+            BatteryStop(20, 0xFFFF9F0A, 0xFFEA580C),
+            BatteryStop(45, 0xFFFFD60A, 0xFFEAB308),
+            BatteryStop(70, 0xFFA3E635, 0xFF65A30D),
+            BatteryStop(100, 0xFF34D399, 0xFF059669),
         )
+
+    /** Dedicated charging color (cool cyan-blue), distinct from the level gradient. */
+    const val CHARGING_DARK = 0xFF38E1FF
+    const val CHARGING_LIGHT = 0xFF0EA5E9
 
     fun mode(id: String): ModeStyle? = modes.firstOrNull { it.id == id }
 
     fun modeAccent(id: String, dark: Boolean): Long? =
         mode(id)?.let { if (dark) it.dark else it.light }
+
+    fun chargingColor(dark: Boolean): Long = if (dark) CHARGING_DARK else CHARGING_LIGHT
 
     private fun argbLerp(from: Long, to: Long, t: Float): Long {
         fun ch(shift: Int): Long {
@@ -55,7 +60,7 @@ internal object HomeStyles {
         return (0xFFL shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
-    /** Continuous battery color (0-100): interpolated between gradient stops. */
+    /** Continuous battery-level color (0-100): interpolated between level stops. */
     fun batteryColor(level: Int, dark: Boolean): Long? {
         if (level < 0) return null
         val pct = level.coerceIn(0, 100)
@@ -74,5 +79,11 @@ internal object HomeStyles {
             if (dark) b.dark else b.light,
             t,
         )
+    }
+
+    /** Home card color: charging color while charging below full, level color otherwise. */
+    fun batteryDisplayColor(level: Int, charging: Boolean, dark: Boolean): Long? {
+        if (level < 0) return null
+        return if (charging && level < 100) chargingColor(dark) else batteryColor(level, dark)
     }
 }

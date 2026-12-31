@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -416,7 +417,7 @@ private fun BatteryWater(
     }
     val speed by
         animateFloatAsState(
-            targetValue = if (charging) 2.2f else 1f,
+            targetValue = if (charging) 2.6f else 1f,
             animationSpec = tween(500),
             label = "batteryWaterSpeed",
         )
@@ -479,26 +480,27 @@ private fun BatteryWater(
 
         val shallow = lerp(color, Color.White, if (dark) .15f else .22f)
         val deep = lerp(color, Color.Black, if (dark) .20f else .10f)
-        val lift = if (charging) .05f else 0f
+        val lift = if (charging) .06f else 0f
         drawPath(
             wave(1.15f, 1f, 0f, 1.15f, true),
             brush =
                 Brush.verticalGradient(
                     listOf(
-                        shallow.copy(alpha = ((if (dark) .22f else .16f) + lift).coerceAtMost(.6f)),
-                        deep.copy(alpha = ((if (dark) .38f else .28f) + lift).coerceAtMost(.65f)),
+                        shallow.copy(alpha = ((if (dark) .28f else .20f) + lift).coerceAtMost(.62f)),
+                        deep.copy(alpha = ((if (dark) .44f else .32f) + lift).coerceAtMost(.7f)),
                     ),
                     startY = surface - amp,
                     endY = h,
                 ),
         )
+        val front = wave(1.65f, -1f, amp * .55f, .82f, true)
         drawPath(
-            wave(1.65f, -1f, amp * .55f, .82f, true),
+            front,
             brush =
                 Brush.verticalGradient(
                     listOf(
-                        color.copy(alpha = ((if (dark) .34f else .25f) + lift).coerceAtMost(.7f)),
-                        deep.copy(alpha = ((if (dark) .50f else .38f) + lift).coerceAtMost(.75f)),
+                        color.copy(alpha = ((if (dark) .42f else .30f) + lift).coerceAtMost(.72f)),
+                        deep.copy(alpha = ((if (dark) .56f else .44f) + lift).coerceAtMost(.78f)),
                     ),
                     startY = surface,
                     endY = h,
@@ -506,9 +508,39 @@ private fun BatteryWater(
         )
         drawPath(
             wave(1.65f, -1f, amp * .55f, .82f, false),
-            color = color.copy(alpha = if (charging) .62f else if (dark) .34f else .24f),
+            color = color.copy(alpha = if (charging) .78f else if (dark) .46f else .34f),
             style = Stroke(width = 1.2.dp.toPx()),
         )
+        if (charging) {
+            // Moving light band sweeping across the water to signal charging.
+            val sweep = ((p * 1.4f) % 1f) * 1.7f - .35f
+            val cx = w * sweep
+            val band = w * .24f
+            val skew = h * .55f
+            val bandPath =
+                Path().apply {
+                    moveTo(cx - band, surface - amp)
+                    lineTo(cx + band, surface - amp)
+                    lineTo(cx + band - skew, h)
+                    lineTo(cx - band - skew, h)
+                    close()
+                }
+            clipPath(front) {
+                drawPath(
+                    bandPath,
+                    brush =
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (dark) .30f else .38f),
+                                Color.Transparent,
+                            ),
+                            startX = cx - band - skew,
+                            endX = cx + band,
+                        ),
+                )
+            }
+        }
         if (charging) {
             val count = 12
             for (i in 0 until count) {
@@ -554,7 +586,7 @@ private fun BatteryStatusPill(
                 label = "chargePillPulse",
             )
         else null
-    Box(
+    Row(
         modifier
             .graphicsLayer {
                 pulse?.let {
@@ -566,9 +598,31 @@ private fun BatteryStatusPill(
             }
             .clip(CircleShape)
             .background(color.copy(alpha = if (dark) .18f else .14f))
-            .padding(horizontal = 9.dp, vertical = 3.dp)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (charging) BoltGlyph(color, Modifier.size(11.dp))
         MiText(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = color)
+    }
+}
+
+@Composable
+private fun BoltGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val bolt =
+            Path().apply {
+                moveTo(w * .60f, h * .04f)
+                lineTo(w * .16f, h * .56f)
+                lineTo(w * .46f, h * .56f)
+                lineTo(w * .36f, h * .96f)
+                lineTo(w * .86f, h * .42f)
+                lineTo(w * .54f, h * .42f)
+                close()
+            }
+        drawPath(bolt, color)
     }
 }
 
@@ -578,6 +632,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
     val dark = isSystemInDarkTheme()
     val pct = level.intValue
     val chargingNow by charging
+    val chargingActive = chargingNow && pct in 0 until 100
     val tilt = rememberTilt()
     val running = vm.linked && vm.service == "running"
     val enabled = !vm.modeBlocked && vm.linked && !vm.conflict
@@ -596,11 +651,16 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
             dark -> Color(0xFF63DBB2)
             else -> Color(0xFF087659)
         }
-    val targetWaveColor = HomeStyles.batteryColor(pct, dark)?.let { Color(it) } ?: tone
+    val targetWaveColor =
+        HomeStyles.batteryDisplayColor(pct, chargingNow, dark)?.let { Color(it) } ?: tone
     val waveColor by
         androidx.compose.animation.animateColorAsState(
             targetValue = targetWaveColor,
-            animationSpec = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            animationSpec =
+                tween(
+                    durationMillis = if (chargingNow) 900 else 1400,
+                    easing = FastOutSlowInEasing,
+                ),
             label = "batteryWaveColor",
         )
     val icons = remember {
@@ -631,7 +691,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                         lerp(
                             c.surfaceContainer,
                             waveColor,
-                            (if (dark) .14f else .09f) + if (chargingNow) .03f else 0f,
+                            (if (dark) .13f else .09f) + if (chargingActive) .05f else 0f,
                         )
                 ),
         ) {
@@ -640,7 +700,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                     pct,
                     waveColor,
                     dark,
-                    chargingNow,
+                    chargingActive,
                     tilt,
                     Modifier.matchParentSize(),
                 )
@@ -686,7 +746,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                                 },
                             color = waveColor,
                             dark = dark,
-                            charging = chargingNow,
+                            charging = chargingActive,
                         )
                     }
                     Row(
