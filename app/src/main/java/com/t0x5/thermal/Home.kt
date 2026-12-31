@@ -29,6 +29,8 @@ internal fun Home(vm: Dashboard) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val temp = remember { mutableIntStateOf(-999) }
+    val level = remember { mutableIntStateOf(-1) }
+    val charging = remember { mutableStateOf(false) }
     val lifecycle =
         checkNotNull(androidx.compose.ui.platform.LocalView.current.findViewTreeLifecycleOwner())
             .lifecycle
@@ -46,6 +48,26 @@ internal fun Home(vm: Dashboard) {
                     if (sysTemp != null && sysTemp > 0) withContext(Dispatchers.Main) { temp.intValue = sysTemp }
                 }
             }
+            val rawLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            if (rawLevel >= 0 && scale > 0) {
+                level.intValue = (rawLevel * 100 / scale).coerceIn(0, 100)
+            } else {
+                scope.launch(Dispatchers.IO) {
+                    val sysLevel = runCatching {
+                        java.io.File("/sys/class/power_supply/battery/capacity").readText().trim().toInt()
+                    }.getOrNull()
+                    if (sysLevel != null) withContext(Dispatchers.Main) {
+                        level.intValue = sysLevel.coerceIn(0, 100)
+                    }
+                }
+            }
+            val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+            charging.value =
+                plugged != 0 ||
+                    status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
         }
         val receiver =
             object : BroadcastReceiver() {
@@ -84,7 +106,7 @@ internal fun Home(vm: Dashboard) {
         }
     }
     if (LocalMi.current) {
-        MiHome(vm, temp)
+        MiHome(vm, temp, level, charging)
         return
     }
     Column(
@@ -100,7 +122,12 @@ internal fun Home(vm: Dashboard) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("电池温度", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (level.intValue >= 0) "电池温度 · ${level.intValue}%"
+                        else "电池温度",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                     val running = vm.linked && vm.service == "running"
                     Surface(shape = CircleShape, color = colors.surface.copy(alpha = .62f)) {
                         Row(

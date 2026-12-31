@@ -2,6 +2,7 @@ package com.t0x5.thermal
 
 import android.os.Build
 import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.selected
@@ -135,17 +137,46 @@ private fun ModeTile(
 ) {
     val (id, name) = modes[index]
     val c = MiuixTheme.colorScheme
+    val dark = isSystemInDarkTheme()
     val selected = vm.linked && vm.mode == id
     val pending = vm.switchingTo == id
+    val style = HomeStyles.mode(id)
+    val accent = Color(HomeStyles.modeAccent(id, dark) ?: 0xFF8B9BFF)
+    val targetColor =
+        lerp(
+            c.surfaceContainer,
+            accent,
+            when {
+                selected -> if (dark) .30f else .20f
+                else -> if (dark) .09f else .06f
+            },
+        )
     val color by
         androidx.compose.animation.animateColorAsState(
-            if (selected) c.tertiaryContainer else c.surfaceContainer,
+            targetColor,
             animationSpec = androidx.compose.animation.core.tween(175),
             label = "modeColor",
         )
-    val tint = if (selected) c.primary else c.onSurface
+    val tint by
+        androidx.compose.animation.animateColorAsState(
+            if (selected) accent else c.onSurface,
+            animationSpec = androidx.compose.animation.core.tween(175),
+            label = "modeInk",
+        )
+    val shape = RoundedCornerShape(MiCorners.tile)
     MiCard(
-        modifier = modifier.semantics { this.selected = selected },
+        modifier =
+            modifier
+                .then(
+                    if (selected)
+                        Modifier.border(
+                            1.dp,
+                            accent.copy(alpha = if (dark) .46f else .36f),
+                            shape,
+                        )
+                    else Modifier
+                )
+                .semantics { this.selected = selected },
         cornerRadius = MiCorners.tile,
         insideMargin = PaddingValues(0.dp),
         colors = MiCards.defaultColors(color = color, contentColor = tint),
@@ -154,18 +185,25 @@ private fun ModeTile(
         onClick = if (enabled) ({ vm.apply(id) }) else null,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                MiIcon(
-                    icon,
-                    null,
-                    Modifier.size(24.dp),
-                    tint = if (selected) c.primary else miInk(),
-                )
+                Box(
+                    Modifier.size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = if (selected) .24f else .14f))
+                        .border(
+                            1.dp,
+                            accent.copy(alpha = if (selected) .42f else .18f),
+                            RoundedCornerShape(12.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MiIcon(icon, null, Modifier.size(22.dp), tint = accent)
+                }
                 Spacer(Modifier.weight(1f))
-                if (pending) MiText("切换中", fontSize = 12.sp, color = c.primary)
+                if (pending) MiText("切换中", fontSize = 12.sp, color = accent)
                 else
                     androidx.compose.animation.AnimatedVisibility(
                         visible = selected,
@@ -182,28 +220,150 @@ private fun ModeTile(
                                 androidx.compose.animation.core.tween(80)
                             ),
                     ) {
-                        MiIcon(
-                            remember { MiuixIcons.Symbol.Ok.toImageVector(weight = 620f) },
-                            "已选中",
-                            Modifier.size(20.dp),
-                            tint = c.primary,
-                        )
+                        Box(
+                            Modifier.size(22.dp)
+                                .background(accent.copy(alpha = .20f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MiIcon(
+                                remember { MiuixIcons.Symbol.Ok.toImageVector(weight = 620f) },
+                                "已选中",
+                                Modifier.size(15.dp),
+                                tint = accent,
+                            )
+                        }
                     }
             }
-            MiText(
-                name,
-                fontSize = 17.sp,
-                lineHeight = 23.sp,
-                fontWeight = FontWeight.Medium,
-                color = tint,
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MiText(
+                    name,
+                    Modifier.weight(1f),
+                    fontSize = 17.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = tint,
+                )
+                TierBars(style?.tier ?: 0, accent, selected)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TierBars(count: Int, accent: Color, selected: Boolean) {
+    Row(
+        modifier = Modifier.padding(bottom = 3.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        for (i in 1..4) {
+            val on = i <= count
+            Box(
+                Modifier.width(4.dp)
+                    .height((6 + i * 3).dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        accent.copy(
+                            alpha =
+                                when {
+                                    on -> if (selected) 1f else .85f
+                                    else -> .18f
+                                }
+                        )
+                    )
             )
         }
     }
 }
 
 @Composable
-internal fun MiHome(vm: Dashboard, temp: IntState) {
+private fun BatteryWater(
+    level: Int,
+    color: Color,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val fill by
+        animateFloatAsState(
+            targetValue = if (level < 0) 0f else level.coerceIn(0, 100) / 100f,
+            animationSpec = tween(900, easing = FastOutSlowInEasing),
+            label = "batteryWaterFill",
+        )
+    val transition = rememberInfiniteTransition(label = "batteryWaterWave")
+    val phase by
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(5200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "batteryWaterPhase",
+        )
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val fraction = fill
+        if (fraction <= 0.001f || w <= 0f || h <= 0f) return@Canvas
+        val surface = h * (1f - fraction)
+        val amp = (h * .05f).coerceIn(4.dp.toPx(), 11.dp.toPx())
+        val tau = (2.0 * Math.PI).toFloat()
+        fun wave(cycles: Float, dir: Float, offset: Float, scale: Float): Path {
+            val path = Path()
+            path.moveTo(0f, h)
+            val steps = 44
+            for (i in 0..steps) {
+                val x = w * i / steps
+                val y =
+                    surface +
+                        offset +
+                        amp *
+                            scale *
+                            kotlin.math.sin(tau * (cycles * x / w + dir * phase) + .6f)
+                path.lineTo(x, y)
+            }
+            path.lineTo(w, h)
+            path.close()
+            return path
+        }
+        drawPath(
+            wave(cycles = 1.15f, dir = 1f, offset = 0f, scale = 1.15f),
+            brush =
+                Brush.verticalGradient(
+                    listOf(
+                        color.copy(alpha = if (dark) .22f else .16f),
+                        color.copy(alpha = if (dark) .38f else .28f),
+                    ),
+                    startY = surface - amp,
+                    endY = h,
+                ),
+        )
+        drawPath(
+            wave(cycles = 1.65f, dir = -1f, offset = amp * .55f, scale = .82f),
+            brush =
+                Brush.verticalGradient(
+                    listOf(
+                        color.copy(alpha = if (dark) .34f else .25f),
+                        color.copy(alpha = if (dark) .50f else .38f),
+                    ),
+                    startY = surface,
+                    endY = h,
+                ),
+        )
+    }
+}
+
+@Composable
+internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: State<Boolean>) {
     val c = MiuixTheme.colorScheme
+    val dark = isSystemInDarkTheme()
+    val pct = level.intValue
+    val chargingNow by charging
     val running = vm.linked && vm.service == "running"
     val enabled = !vm.modeBlocked && vm.linked && !vm.conflict
     val neutral = c.onSurfaceVariantSummary
@@ -218,9 +378,10 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
             !vm.linked -> neutral
             !running -> c.error
             vm.monet -> c.primary
-            isSystemInDarkTheme() -> Color(0xFF63DBB2)
+            dark -> Color(0xFF63DBB2)
             else -> Color(0xFF087659)
         }
+    val waveColor = HomeStyles.batteryColor(pct, dark)?.let { Color(it) } ?: tone
     val icons = remember {
         listOf(
             MiuixIcons.Symbol.CoolingFan.toImageVector(weight = 620f),
@@ -245,11 +406,16 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
             insideMargin = PaddingValues(0.dp),
             colors =
                 MiCards.defaultColors(
-                    color =
-                        lerp(c.surfaceContainer, tone, if (isSystemInDarkTheme()) .19f else .115f)
+                    color = lerp(c.surfaceContainer, waveColor, if (dark) .14f else .09f)
                 ),
         ) {
-            Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(MiCorners.hero))) {
+                BatteryWater(
+                    pct,
+                    waveColor,
+                    dark,
+                    Modifier.matchParentSize(),
+                )
                 Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
                     MiIcon(
                         remember {
@@ -259,7 +425,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
                         Modifier.offset(x = 14.dp, y = 10.dp).size(118.dp).graphicsLayer {
                             rotationZ = 12f
                         },
-                        tint = tone.copy(alpha = .17f),
+                        tint = waveColor.copy(alpha = .19f),
                     )
                 }
                 Column(
@@ -267,6 +433,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Row(
+                        Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
@@ -277,6 +444,24 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
                             fontWeight = FontWeight.Medium,
                             color = tone,
                         )
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier.clip(CircleShape)
+                                .background(waveColor.copy(alpha = if (dark) .18f else .14f))
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            MiText(
+                                when {
+                                    pct < 0 -> "电量 —"
+                                    chargingNow && pct >= 100 -> "已充满 100%"
+                                    chargingNow -> "充电中 $pct%"
+                                    else -> "电量 $pct%"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = waveColor,
+                            )
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -285,19 +470,28 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
                         BatteryReading(temp)
                         MiText("电池温度", fontSize = 14.sp, color = c.onSurfaceVariantSummary)
                     }
-                    MiText(
-                        when {
-                            vm.conflict -> "原模块管理中 · 只读"
-                            !vm.linked -> "请检查超级用户授权"
-                            else ->
-                                "当前模式   " +
-                                    (modeNames[vm.mode] ?: "未识别") +
-                                    (if (vm.edited) " · 已编辑" else "") +
-                                    vm.cooldownText
-                        },
-                        fontSize = 14.sp,
-                        color = c.onSurface,
-                    )
+                    if (vm.conflict || !vm.linked) {
+                        MiText(
+                            if (vm.conflict) "原模块管理中 · 只读" else "请检查超级用户授权",
+                            fontSize = 14.sp,
+                            color = c.onSurface,
+                        )
+                    } else {
+                        val modeAccent =
+                            HomeStyles.modeAccent(vm.mode, dark)?.let { Color(it) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            MiText("当前模式   ", fontSize = 14.sp, color = c.onSurface)
+                            MiText(
+                                modeNames[vm.mode] ?: "未识别",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = modeAccent ?: c.onSurface,
+                            )
+                            val tail = (if (vm.edited) " · 已编辑" else "") + vm.cooldownText
+                            if (tail.isNotEmpty())
+                                MiText(tail, fontSize = 14.sp, color = c.onSurface)
+                        }
+                    }
                 }
             }
         }

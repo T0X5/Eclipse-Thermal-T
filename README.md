@@ -42,6 +42,7 @@
 > - 版本号跟随上游基线，二开后缀标在尾部：`v<上游版本>-t0x5.v<二开版本>`（当前 `v1.2.12-t0x5.v0.2`）。二开版本区分大小版本：小版本递增 `v0.2 → v0.3`，大版本用 `v1`、`v1.1` 这种；旧 `t0x5.N` 按 `v0.N` 兼容比较，`t0x5.vN` 视为 `vN` 大版本。上游发布新版本时同步基线并递增二开版本；本仓更新检查按「基线 + 二开版本」比较，上游检查只比较基线并区分「已同步上游 / 已领先上游 / 发现上游新版本」。
 > - 编辑器保存写入系统目录时，若内容确有变化会自动重启 `mi_thermald` 立即生效；内容未变化时幂等跳过写入和重启（仅写本地模板仍不重启）。
 > - 回归脚本对齐当前模式切换安全拦截规则，并内置合成测试数据生成器与 GitHub Actions CI。
+> - 首页电池卡片加入随电量变化的流动水波背景（水量与配色随电量档位变化，并显示电量/充电状态），四个温控模式块按档位使用不同配色、图标徽章与强度条。
 
 ## **四种模式**
 
@@ -152,6 +153,7 @@ python3 checks/regression.py
 kotlinc app/src/main/java/com/t0x5/thermal/ModeGate.kt checks/ModeCheck.kt -include-runtime -d /tmp/mode-check.jar && java -jar /tmp/mode-check.jar
 kotlinc app/src/main/java/com/t0x5/thermal/DockMotion.kt checks/DockCheck.kt -include-runtime -d /tmp/dock-check.jar && java -jar /tmp/dock-check.jar
 kotlinc app/src/main/java/com/t0x5/thermal/UpdateVersion.kt checks/UpdateCheck.kt -include-runtime -d /tmp/update-check.jar && java -jar /tmp/update-check.jar
+kotlinc app/src/main/java/com/t0x5/thermal/HomeStyles.kt checks/HomeStyleCheck.kt -include-runtime -d /tmp/home-style-check.jar && java -jar /tmp/home-style-check.jar
 
 ./gradlew :app:lintRelease
 ```
