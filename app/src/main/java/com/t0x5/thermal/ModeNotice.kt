@@ -62,7 +62,7 @@ private fun ModeNotice(
     Box(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = if (mi) 12.dp else 16.dp)
-            .padding(top = 8.dp, bottom = LocalDockSpace.current + 20.dp),
+            .padding(top = 8.dp + LocalTopSpace.current, bottom = LocalDockSpace.current + 20.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {

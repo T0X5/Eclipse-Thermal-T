@@ -262,14 +262,23 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
     ) { insets ->
         val layoutDir = LocalLayoutDirection.current
         val contentModifier =
-            if (overlay)
-                Modifier.padding(
-                    start = insets.calculateLeftPadding(layoutDir),
-                    top = insets.calculateTopPadding(),
-                    end = insets.calculateRightPadding(layoutDir),
-                    bottom = 0.dp,
-                )
-            else Modifier.padding(insets)
+            when {
+                mi ->
+                    Modifier.padding(
+                        start = insets.calculateLeftPadding(layoutDir),
+                        top = 0.dp,
+                        end = insets.calculateRightPadding(layoutDir),
+                        bottom = if (overlay) 0.dp else insets.calculateBottomPadding(),
+                    )
+                overlay ->
+                    Modifier.padding(
+                        start = insets.calculateLeftPadding(layoutDir),
+                        top = insets.calculateTopPadding(),
+                        end = insets.calculateRightPadding(layoutDir),
+                        bottom = 0.dp,
+                    )
+                else -> Modifier.padding(insets)
+            }
         Box(
             Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
@@ -295,26 +304,144 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
                     },
                 ) { i ->
                     val behavior = if (mi) MiuixScrollBehavior() else null
-                    Column(Modifier.fillMaxSize().graphicsLayer()) {
-                        val save =
-                            when (i) {
-                                1 -> perfActions.preview
-                                2 -> editActions.save
-                                else -> null
-                            }
-                        val undo =
-                            when (i) {
-                                1 -> perfActions.undo
-                                2 -> editActions.undo
-                                else -> null
-                            }
-                        val reload: () -> Unit = {
-                            if (i == 2 && editActions.reload != null) editActions.reload?.invoke()
-                            else vm.connect()
+                    val save =
+                        when (i) {
+                            1 -> perfActions.preview
+                            2 -> editActions.save
+                            else -> null
                         }
-                        if (!typing || i !in 1..2)
-                            if (mi) MiHeader(behavior, pageTitles[i], !vm.busy, undo, save, reload)
-                            else
+                    val undo =
+                        when (i) {
+                            1 -> perfActions.undo
+                            2 -> editActions.undo
+                            else -> null
+                        }
+                    val reload: () -> Unit = {
+                        if (i == 2 && editActions.reload != null) editActions.reload?.invoke()
+                        else vm.connect()
+                    }
+                    val showHeader = !typing || i !in 1..2
+                    val tabBody: @Composable () -> Unit = {
+                        when {
+                            i == 0 -> Home(vm)
+                            vm.switchingTo != null ->
+                                Box(
+                                    Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("正在切换温控…")
+                                }
+                            i == 3 ->
+                                Tools(
+                                    vm,
+                                    openTheme = {
+                                        focus.clearFocus()
+                                        open(Screen.Theme)
+                                    },
+                                    openAbout = {
+                                        focus.clearFocus()
+                                        open(Screen.About)
+                                    },
+                                )
+                            !vm.linked && vm.busy ->
+                                Box(
+                                    Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("正在读取设备配置…")
+                                }
+                            !vm.linked && i == 1 -> PerformanceNotice(null) { vm.connect() }
+                            !vm.linked ->
+                                Column(
+                                    Modifier.padding(18.dp).padding(top = LocalTopSpace.current)
+                                ) {
+                                    Block {
+                                        Text("请在 KernelSU 中授权「定制温控T」后重试")
+                                        Button(onClick = { vm.connect() }, enabled = !vm.busy) {
+                                            Text("重试连接")
+                                        }
+                                    }
+                                }
+                            i == 1 ->
+                                Performance(
+                                    vm.mode,
+                                    vm.api,
+                                    perfActions,
+                                    openHome = { go(0) },
+                                ) {
+                                    if (page == 1) dirty = it
+                                }
+                            i == 2 && vm.mode == "official" -> OfficialEditor { go(0) }
+                            i == 2 ->
+                                Editor(vm.mode, vm.api, editActions) {
+                                    if (page == 2) dirty = it
+                                }
+                            else -> Unit
+                        }
+                    }
+                    if (mi) {
+                        val topBackdrop =
+                            if (vm.blurBar && glassAvailable)
+                                rememberLayerBackdrop(
+                                    backgroundColor = MaterialTheme.colorScheme.surface
+                                )
+                            else null
+                        val statusTop =
+                            WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                        Box(Modifier.fillMaxSize().graphicsLayer()) {
+                            top.yukonga.miuix.kmp.basic.Scaffold(
+                                containerColor = Color.Transparent,
+                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                topBar = {
+                                    if (showHeader)
+                                        MiHeader(
+                                            behavior,
+                                            pageTitles[i],
+                                            !vm.busy,
+                                            undo,
+                                            save,
+                                            reload,
+                                            topBackdrop,
+                                        )
+                                },
+                            ) { inner ->
+                                val barBottom =
+                                    if (showHeader) inner.calculateTopPadding() else statusTop
+                                CompositionLocalProvider(LocalTopSpace provides barBottom + 3.dp) {
+                                    Box(
+                                        Modifier.fillMaxSize()
+                                            .then(
+                                                if (topBackdrop != null)
+                                                    Modifier.layerBackdrop(topBackdrop)
+                                                else Modifier
+                                            )
+                                            .then(
+                                                if (behavior != null)
+                                                    Modifier.nestedScroll(
+                                                        behavior.nestedScrollConnection
+                                                    )
+                                                else Modifier
+                                            )
+                                            .clipToBounds()
+                                    ) {
+                                        tabBody()
+                                        if (vm.busy)
+                                            Box(
+                                                Modifier.align(Alignment.TopCenter)
+                                                    .fillMaxWidth()
+                                                    .padding(top = barBottom)
+                                            ) {
+                                                top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
+                                                    Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize().graphicsLayer()) {
+                            if (showHeader)
                                 Row(
                                     Modifier.fillMaxWidth()
                                         .padding(
@@ -355,78 +482,15 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
                                             click = reload,
                                         )
                                 }
-                        Box(Modifier.fillMaxWidth().height(3.dp)) {
-                            if (vm.busy) {
-                                if (mi)
-                                    top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
-                                        Modifier.fillMaxWidth()
-                                    )
-                                else LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Box(Modifier.fillMaxWidth().height(3.dp)) {
+                                if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                             }
-                        }
-                        Box(
-                            Modifier.weight(1f)
-                                .fillMaxWidth()
-                                .clipToBounds()
-                                .then(
-                                    if (behavior != null)
-                                        Modifier.nestedScroll(behavior.nestedScrollConnection)
-                                    else Modifier
-                                )
-                        ) {
-                            when {
-                                i == 0 -> Home(vm)
-                                vm.switchingTo != null ->
-                                    Box(
-                                        Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text("正在切换温控…")
-                                    }
-                                i == 3 ->
-                                    Tools(
-                                        vm,
-                                        openTheme = {
-                                            focus.clearFocus()
-                                            open(Screen.Theme)
-                                        },
-                                        openAbout = {
-                                            focus.clearFocus()
-                                            open(Screen.About)
-                                        },
-                                    )
-                                !vm.linked && vm.busy ->
-                                    Box(
-                                        Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text("正在读取设备配置…")
-                                    }
-                                !vm.linked && i == 1 -> PerformanceNotice(null) { vm.connect() }
-                                !vm.linked ->
-                                    Column(Modifier.padding(18.dp)) {
-                                        Block {
-                                            Text("请在 KernelSU 中授权「定制温控T」后重试")
-                                            Button(onClick = { vm.connect() }, enabled = !vm.busy) {
-                                                Text("重试连接")
-                                            }
-                                        }
-                                    }
-                                i == 1 ->
-                                    Performance(
-                                        vm.mode,
-                                        vm.api,
-                                        perfActions,
-                                        openHome = { go(0) },
-                                    ) {
-                                        if (page == 1) dirty = it
-                                    }
-                                i == 2 && vm.mode == "official" -> OfficialEditor { go(0) }
-                                i == 2 ->
-                                    Editor(vm.mode, vm.api, editActions) {
-                                        if (page == 2) dirty = it
-                                    }
-                                else -> Unit
+                            Box(
+                                Modifier.weight(1f)
+                                    .fillMaxWidth()
+                                    .clipToBounds()
+                            ) {
+                                tabBody()
                             }
                         }
                     }

@@ -307,7 +307,7 @@ fun Editor(mode: String, api: Api, actions: TextActions, onDirty: (Boolean) -> U
         Modifier.fillMaxSize()
             .padding(bottom = LocalDockSpace.current)
             .padding(horizontal = gutter)
-            .padding(top = if (miEditor && !compact) 6.dp else 0.dp)
+            .padding(top = LocalTopSpace.current + (if (miEditor && !compact) 6.dp else 0.dp))
     ) {
         if (!compact)
             ConfigCard(

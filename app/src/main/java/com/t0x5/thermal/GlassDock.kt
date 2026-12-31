@@ -43,6 +43,7 @@ internal fun dockGap(navBottom: Dp = dockNavBottom(), floating: Boolean = true):
     DockMetrics.dockBottomMargin(navBottom.value, floating).dp
 
 internal val LocalDockSpace = compositionLocalOf { 0.dp }
+internal val LocalTopSpace = compositionLocalOf { 0.dp }
 internal val glassAvailable
     get() = Build.VERSION.SDK_INT >= 33 && isRuntimeShaderSupported()
 

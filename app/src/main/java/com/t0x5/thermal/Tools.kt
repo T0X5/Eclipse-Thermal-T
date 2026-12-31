@@ -133,7 +133,10 @@ internal fun Tools(vm: Dashboard, openTheme: () -> Unit, openAbout: () -> Unit) 
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = if (mi) 12.dp else 16.dp)
-            .padding(top = if (mi) 6.dp else 16.dp, bottom = 16.dp + LocalDockSpace.current),
+            .padding(
+                top = (if (mi) 6.dp else 16.dp) + LocalTopSpace.current,
+                bottom = 16.dp + LocalDockSpace.current,
+            ),
         verticalArrangement = Arrangement.spacedBy(if (mi) 12.dp else 14.dp),
     ) {
         ThemeEntry(vm, openTheme)

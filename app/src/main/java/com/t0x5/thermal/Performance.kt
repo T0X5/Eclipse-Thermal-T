@@ -1501,7 +1501,7 @@ private fun PerformanceForm(
             Modifier.fillMaxSize().padding(horizontal = if (miLayout) 12.dp else 16.dp),
             contentPadding =
                 PaddingValues(
-                    top = if (miLayout) 6.dp else 0.dp,
+                    top = (if (miLayout) 6.dp else 0.dp) + LocalTopSpace.current,
                     bottom = 18.dp + LocalDockSpace.current,
                 ),
             verticalArrangement = Arrangement.spacedBy(8.dp),

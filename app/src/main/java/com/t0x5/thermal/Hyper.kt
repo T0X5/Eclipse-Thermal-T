@@ -54,6 +54,7 @@ internal fun MiHeader(
     undo: (() -> Unit)?,
     save: (() -> Unit)?,
     reload: () -> Unit,
+    backdrop: top.yukonga.miuix.kmp.blur.Backdrop?,
 ) {
     val c = MiuixTheme.colorScheme
     @Composable
@@ -91,38 +92,16 @@ internal fun MiHeader(
                 reload,
             )
     }
-    if (behavior != null) {
-        top.yukonga.miuix.kmp.basic.TopAppBar(
-            title = title,
-            scrollBehavior = behavior,
-            defaultWindowInsetsPadding = false,
-            actions = { controls() },
-        )
-        return
-    }
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 3.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(end = 14.dp).heightIn(min = 44.dp),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            controls()
-        }
-        androidx.compose.animation.Crossfade(
-            targetState = title,
-            animationSpec = androidx.compose.animation.core.tween(155),
-            label = "miTitle",
-        ) { name ->
-            MiText(
-                name,
-                Modifier.fillMaxWidth().padding(start = 26.dp, end = 20.dp, top = 4.dp),
-                fontSize = 33.sp,
-                lineHeight = 44.sp,
-                fontWeight = FontWeight.Normal,
-                color = c.onSurface,
-            )
-        }
-    }
+    top.yukonga.miuix.kmp.glass.GlassTopAppBar(
+        title = title,
+        largeTitle = title,
+        backdrop = backdrop,
+        progressiveBlur = backdrop != null,
+        expandable = true,
+        scrollBehavior = behavior,
+        defaultWindowInsetsPadding = false,
+        actions = { controls() },
+    )
 }
 
 @Composable
@@ -257,7 +236,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState) {
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp)
-            .padding(top = 6.dp, bottom = 16.dp + LocalDockSpace.current),
+            .padding(top = 6.dp + LocalTopSpace.current, bottom = 16.dp + LocalDockSpace.current),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         MiCard(

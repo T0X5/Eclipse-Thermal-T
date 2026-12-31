@@ -87,8 +87,15 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: lintRelease and assembleDebug
+      - name: lintRelease, assembleDebug and unsigned assembleRelease
         run: |
           LLD="$(find "$(rustc --print sysroot)" -name rust-lld -type f | head -n 1)"
           export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER="$LLD"
-          ./gradlew :app:lintRelease :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:lintRelease :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Upload unsigned release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-unsigned
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
