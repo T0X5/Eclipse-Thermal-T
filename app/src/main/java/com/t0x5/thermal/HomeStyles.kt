@@ -24,17 +24,21 @@ internal object HomeStyles {
             ModeStyle("cool", "清凉", 1, 0xFF4BD6E8, 0xFF0891B2),
             ModeStyle("pro", "均衡", 2, 0xFF8B9BFF, 0xFF4F5BD5),
             ModeStyle("extreme", "强悍", 3, 0xFFFFA94D, 0xFFD97706),
-            ModeStyle("danger", "极限", 4, 0xFFFF3B30, 0xFFD92D20),
+            ModeStyle("danger", "极限", 4, 0xFFFF6A1F, 0xFFD93A0F),
         )
 
-    /** Smooth battery color gradient stops from empty to full. */
+    /** Fire gradient (bright ember -> flame -> deep red) for the danger ("burning") tile. */
+    val flameGradient = listOf(0xFFFFC857, 0xFFFF6A1F, 0xFFD7261E)
+
+    /** Aurora-like battery gradient stops from empty to full (no muddy amber). */
     val batteryStops =
         listOf(
-            BatteryStop(0, 0xFFF87171, 0xFFDC2626),
-            BatteryStop(25, 0xFFFB923C, 0xFFEA580C),
-            BatteryStop(50, 0xFFFBBF24, 0xFFD97706),
-            BatteryStop(75, 0xFF38BDF8, 0xFF0284C7),
-            BatteryStop(100, 0xFF34D399, 0xFF059669),
+            BatteryStop(0, 0xFFFF4D6D, 0xFFE8365A),
+            BatteryStop(12, 0xFFFF7A59, 0xFFF2613C),
+            BatteryStop(28, 0xFFD96CE8, 0xFFB24BD4),
+            BatteryStop(50, 0xFF5B8DEF, 0xFF3F6FE0),
+            BatteryStop(75, 0xFF22C7E8, 0xFF0EA9CC),
+            BatteryStop(100, 0xFF2FE0A0, 0xFF12B584),
         )
 
     fun mode(id: String): ModeStyle? = modes.firstOrNull { it.id == id }
