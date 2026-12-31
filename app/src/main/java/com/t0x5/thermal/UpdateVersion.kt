@@ -3,12 +3,25 @@ package com.t0x5.thermal
 /** Pure helpers for update checks; no Android or Compose imports so kotlinc checks can run them. */
 internal object UpdateVersion {
     /**
-     * Upstream-following base version plus optional fork suffix, e.g. `v1.2.12-t0x5.v1`.
+     * Upstream-following base version plus optional fork suffix, e.g.
+     * `v1.2.12-t0x5.v0.2` (minor fork update) or `v1.2.12-t0x5.v1` (major).
      */
     val stable =
         Regex("[vV]?[0-9]+(?:\\.[0-9]+){1,3}(?:-[0-9A-Za-z]+(?:\\.[0-9A-Za-z]+)*)?")
     private val cargoVersion = Regex("""(?m)^\s*version\s*=\s*"([^"]+)"\s*$""")
-    private val forkSerial = Regex("""(?i)^t0x5\.v?(\d+)$""")
+    private val forkSerial = Regex("""(?i)^t0x5\.(v?)(\d+)(?:\.(\d+))?$""")
+
+    /**
+     * Fork version as [major, minor]: `t0x5.v0.2` -> [0, 2], `t0x5.v1` -> [1, 0].
+     * Legacy serial forms without `v` (`t0x5.2`) are treated as `v0.2`.
+     */
+    private fun forkVersion(suffix: String?): List<Int>? {
+        val m = forkSerial.find(suffix ?: return null) ?: return null
+        val explicitV = m.groupValues[1].isNotEmpty()
+        val first = m.groupValues[2].toInt()
+        val second = m.groupValues[3].toIntOrNull() ?: 0
+        return if (explicitV) listOf(first, second) else listOf(0, first)
+    }
 
     data class Parsed(val base: List<Int>, val suffix: String?)
 
@@ -34,8 +47,8 @@ internal object UpdateVersion {
     }
 
     /**
-     * True when remote is newer for this fork: base numeric parts first, then `t0x5.vN` serial
-     * (legacy `t0x5.N` is accepted too).
+     * True when remote is newer for this fork: base numeric parts first, then the fork version
+     * (`t0x5.v<major>.<minor>`, with legacy `t0x5.N` treated as `v0.N`).
      * A plain upstream base (no suffix) at the same base is not newer than a fork build.
      */
     fun newer(remote: String, current: String): Boolean {
@@ -43,10 +56,13 @@ internal object UpdateVersion {
         if (base != 0) return base > 0
         val r = parse(remote).suffix
         val c = parse(current).suffix
-        val rs = r?.let { forkSerial.find(it)?.groupValues?.get(1)?.toIntOrNull() }
-        val cs = c?.let { forkSerial.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        val rv = forkVersion(r)
+        val cv = forkVersion(c)
         return when {
-            rs != null && cs != null -> rs > cs
+            rv != null && cv != null -> {
+                val major = rv[0].compareTo(cv[0])
+                if (major != 0) major > 0 else rv[1] > cv[1]
+            }
             r == null -> false
             c == null -> true
             else -> r > c
