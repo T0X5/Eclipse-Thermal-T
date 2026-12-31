@@ -119,11 +119,15 @@ class AppUpdates(private val scope: CoroutineScope) {
                         latestVersion(upstreamReleases, upstreamVersionUrl)
                     } ?: error("no upstream version found")
                 val shown = UpdateVersion.display(remote.version)
-                if (newerRelease(remote.version, BuildConfig.VERSION_NAME)) {
-                    upstreamAvailable = shown
-                } else {
-                    upstreamFeedback =
-                        "上游最新版本 $shown，当前版本 ${BuildConfig.VERSION_NAME} 已不低于上游"
+                val cmp = UpdateVersion.compareBase(remote.version, BuildConfig.VERSION_NAME)
+                when {
+                    cmp > 0 -> upstreamAvailable = shown
+                    cmp == 0 ->
+                        upstreamFeedback =
+                            "上游最新版本 $shown，当前版本 ${BuildConfig.VERSION_NAME} 已同步上游"
+                    else ->
+                        upstreamFeedback =
+                            "上游最新版本 $shown，当前版本 ${BuildConfig.VERSION_NAME} 已领先上游"
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -181,8 +185,8 @@ internal fun ReleaseDialog(updates: AppUpdates) {
                 title = { Text("发现上游新版本 $upstreamTag") },
                 text = {
                     Text(
-                        "当前定制版 ${BuildConfig.VERSION_NAME}。上游仓库 " +
-                            "Asphyxia-QAQ/Eclipse-Thermal-Android 已发布 $upstreamTag，可前往查看更新内容。"
+                        "当前版本 ${BuildConfig.VERSION_NAME}（基于上游 ${UpdateVersion.base(BuildConfig.VERSION_NAME)}）。" +
+                            "上游仓库 Asphyxia-QAQ/Eclipse-Thermal-Android 已发布 $upstreamTag，可前往查看更新内容。"
                     )
                 },
                 dismissButton = { DialogCancel(updates::dismiss) { Text("稍后再说") } },

@@ -39,6 +39,7 @@
 > 二开基线改动：
 > - 独立包名 `com.t0x5.thermal`、应用名「定制温控T」，与上游签名互不冲突（可并存安装，但请勿同时用两个应用管理温控；Root 权限需单独授权给「定制温控T」）。
 > - 更新检查**仅手动触发**（不再在启动时自动检查）：本仓库优先读取 Releases，尚无 Release 时回退读取 `main` 分支的版本号；另提供「检查上游更新」读取 [Asphyxia-QAQ/Eclipse-Thermal-Android](https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android) 的 Release/主分支版本并与当前版本比较；移除上游 QQ 群入口；关于页保留原作者署名并新增二开维护者信息。
+> - 版本号跟随上游基线，二开后缀标在尾部：`v<上游版本>-t0x5.<二开序号>`（当前 `v1.2.12-t0x5.1`）。上游发布新版本时同步基线并递增二开序号，纯二开改动递增尾部序号；本仓更新检查按「基线 + t0x5 序号」比较，上游检查只比较基线并区分「已同步上游 / 已领先上游 / 发现上游新版本」。
 > - 编辑器保存写入系统目录时，若内容确有变化会自动重启 `mi_thermald` 立即生效；内容未变化时幂等跳过写入和重启（仅写本地模板仍不重启）。
 > - 回归脚本对齐当前模式切换安全拦截规则，并内置合成测试数据生成器与 GitHub Actions CI。
 
@@ -150,6 +151,7 @@ python3 checks/regression.py
 # 纯 Kotlin 逻辑检查（需本机有 kotlinc）
 kotlinc app/src/main/java/com/t0x5/thermal/ModeGate.kt checks/ModeCheck.kt -include-runtime -d /tmp/mode-check.jar && java -jar /tmp/mode-check.jar
 kotlinc app/src/main/java/com/t0x5/thermal/DockMotion.kt checks/DockCheck.kt -include-runtime -d /tmp/dock-check.jar && java -jar /tmp/dock-check.jar
+kotlinc app/src/main/java/com/t0x5/thermal/UpdateVersion.kt checks/UpdateCheck.kt -include-runtime -d /tmp/update-check.jar && java -jar /tmp/update-check.jar
 
 ./gradlew :app:lintRelease
 ```
@@ -157,7 +159,7 @@ kotlinc app/src/main/java/com/t0x5/thermal/DockMotion.kt checks/DockCheck.kt -in
 如已有自己的四模式模板目录，也可传给脚本：`python3 checks/regression.py <fixture目录>`（目录结构为 `<fixture目录>/<mode>/thermal-*.conf`）。
 ### 发布签名
 
-版本名读取 `core/Cargo.toml`，升级时同步更新 `core/Cargo.lock` 并递增 `app/build.gradle.kts` 的 `versionCode`。
+版本名读取 `core/Cargo.toml`，格式为 `<上游基线>-t0x5.<二开序号>`（如 `1.2.12-t0x5.1`，`versionName` 自动加 `v` 前缀）：跟随上游 Release 更新基线并递增二开序号；纯二开改动递增尾部序号。升级时同步更新 `core/Cargo.lock` 并递增 `app/build.gradle.kts` 的 `versionCode`。
 
 未配置签名时生成未签名 Release APK。正式构建通过环境变量提供：`ECLIPSE_KEYSTORE`、`ECLIPSE_STORE_PASSWORD`、`ECLIPSE_KEY_ALIAS`、`ECLIPSE_KEY_PASSWORD`。请在可信的本地或 CI 环境中使用 Secrets，不要提交签名密钥。
 
