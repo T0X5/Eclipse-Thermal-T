@@ -40,16 +40,10 @@ internal object HomeStyles {
             BatteryStop(100, 0xFF34D399, 0xFF059669),
         )
 
-    /** Dedicated charging color (cool cyan-blue), distinct from the level gradient. */
-    const val CHARGING_DARK = 0xFF38E1FF
-    const val CHARGING_LIGHT = 0xFF0EA5E9
-
     fun mode(id: String): ModeStyle? = modes.firstOrNull { it.id == id }
 
     fun modeAccent(id: String, dark: Boolean): Long? =
         mode(id)?.let { if (dark) it.dark else it.light }
-
-    fun chargingColor(dark: Boolean): Long = if (dark) CHARGING_DARK else CHARGING_LIGHT
 
     private fun argbLerp(from: Long, to: Long, t: Float): Long {
         fun ch(shift: Int): Long {
@@ -79,11 +73,5 @@ internal object HomeStyles {
             if (dark) b.dark else b.light,
             t,
         )
-    }
-
-    /** Home card color: charging color while charging below full, level color otherwise. */
-    fun batteryDisplayColor(level: Int, charging: Boolean, dark: Boolean): Long? {
-        if (level < 0) return null
-        return if (charging && level < 100) chargingColor(dark) else batteryColor(level, dark)
     }
 }

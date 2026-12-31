@@ -361,8 +361,8 @@ private fun rememberTilt(): State<Offset> {
                     val norm = kotlin.math.sqrt(ax * ax + ay * ay + az * az).coerceAtLeast(1f)
                     val tx = (ax / norm).coerceIn(-1f, 1f)
                     val ty = (az / norm).coerceIn(-1f, 1f)
-                    sx += (tx - sx) * .18f
-                    sy += (ty - sy) * .18f
+                    sx += (tx - sx) * .26f
+                    sy += (ty - sy) * .26f
                     tilt.value = Offset(sx, sy)
                 }
 
@@ -432,8 +432,17 @@ private fun BatteryWater(
                 val dt = ((now - last) / 1e9f).coerceIn(0f, .05f)
                 val factor = motion?.scaleFactor ?: 1f
                 if (factor > 0f) {
-                    phase.floatValue = (phase.floatValue + dt * speed * factor / 5.2f) % 1f
-                    sweepPhase.floatValue = (sweepPhase.floatValue + dt * factor / 9f) % 1f
+                    val t0 = tilt.value
+                    val agitation =
+                        1f +
+                            .45f *
+                                kotlin.math.min(
+                                    1f,
+                                    kotlin.math.abs(t0.x) + kotlin.math.abs(t0.y),
+                                )
+                    phase.floatValue =
+                        (phase.floatValue + dt * speed * agitation * factor / 5.2f) % 1f
+                    sweepPhase.floatValue = (sweepPhase.floatValue + dt * factor / 8f) % 1f
                 }
             }
             last = now
@@ -444,12 +453,14 @@ private fun BatteryWater(
         val h = size.height
         val fraction = fill.value
         if (fraction <= 0.001f || w <= 0f || h <= 0f) return@Canvas
-        val surface = h * (1f - fraction)
-        val amp = (h * .05f).coerceIn(4.dp.toPx(), 11.dp.toPx())
+        val t = tilt.value
+        val ty = t.y.coerceIn(-1f, 1f)
+        val surface = h * (1f - fraction) - ty * h * .14f * fraction
+        val amp =
+            (h * .05f).coerceIn(4.dp.toPx(), 11.dp.toPx()) * (1f + .40f * kotlin.math.abs(ty))
         val tau = (2.0 * Math.PI).toFloat()
         val p = phase.floatValue
-        val t = tilt.value
-        val slope = t.x.coerceIn(-1f, 1f) * h * .16f
+        val slope = t.x.coerceIn(-1f, 1f) * h * .38f
         val steps = 44
 
         fun height(x: Float, cycles: Float, dir: Float, offset: Float, scale: Float): Float =
@@ -519,7 +530,7 @@ private fun BatteryWater(
             val sp = sweepPhase.floatValue
             val eased = sp * sp * (3f - 2f * sp)
             val cx = w * (eased * 2.2f - .6f)
-            val band = w * .32f
+            val band = w * .27f
             val skew = h * .55f
             val bandPath =
                 Path().apply {
@@ -536,9 +547,9 @@ private fun BatteryWater(
                         Brush.horizontalGradient(
                             listOf(
                                 Color.Transparent,
-                                Color.White.copy(alpha = if (dark) .07f else .09f),
-                                Color.White.copy(alpha = if (dark) .18f else .24f),
-                                Color.White.copy(alpha = if (dark) .07f else .09f),
+                                Color.White.copy(alpha = if (dark) .13f else .17f),
+                                Color.White.copy(alpha = if (dark) .44f else .52f),
+                                Color.White.copy(alpha = if (dark) .13f else .17f),
                                 Color.Transparent,
                             ),
                             startX = cx - band - skew,
@@ -657,16 +668,11 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
             dark -> Color(0xFF63DBB2)
             else -> Color(0xFF087659)
         }
-    val targetWaveColor =
-        HomeStyles.batteryDisplayColor(pct, chargingNow, dark)?.let { Color(it) } ?: tone
+    val targetWaveColor = HomeStyles.batteryColor(pct, dark)?.let { Color(it) } ?: tone
     val waveColor by
         androidx.compose.animation.animateColorAsState(
             targetValue = targetWaveColor,
-            animationSpec =
-                tween(
-                    durationMillis = if (chargingNow) 900 else 1400,
-                    easing = FastOutSlowInEasing,
-                ),
+            animationSpec = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
             label = "batteryWaveColor",
         )
     val icons = remember {
@@ -719,8 +725,8 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                         Modifier.offset(x = 14.dp, y = 10.dp).size(118.dp).graphicsLayer {
                             rotationZ = 12f
                             val t = tilt.value
-                            translationX = -t.x * 10.dp.toPx()
-                            translationY = t.y * 8.dp.toPx()
+                            translationX = -t.x * 14.dp.toPx()
+                            translationY = t.y * 12.dp.toPx()
                         },
                         tint = waveColor.copy(alpha = .19f),
                     )

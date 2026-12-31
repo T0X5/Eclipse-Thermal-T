@@ -25,14 +25,6 @@ fun main() {
     check(HomeStyles.batteryColor(50, true) == 0xFFEDD913)
     check(HomeStyles.batteryColor(50, false) == 0xFFCFB009)
 
-    check(HomeStyles.chargingColor(true) == 0xFF38E1FF)
-    check(HomeStyles.chargingColor(false) == 0xFF0EA5E9)
-    check(HomeStyles.batteryDisplayColor(-1, true, true) == null)
-    check(HomeStyles.batteryDisplayColor(50, false, true) == 0xFFEDD913)
-    check(HomeStyles.batteryDisplayColor(50, true, true) == 0xFF38E1FF)
-    check(HomeStyles.batteryDisplayColor(50, true, false) == 0xFF0EA5E9)
-    check(HomeStyles.batteryDisplayColor(100, true, true) == 0xFF34D399)
-
     val colors = (0..100).map { HomeStyles.batteryColor(it, true)!! }
     check(colors.all { (it and 0xFF000000L) == 0xFF000000L })
     check((0 until 100).all { colors[it] != colors[it + 1] })
@@ -45,5 +37,5 @@ fun main() {
     }
     val maxStep = (0 until 100).maxOf { diff(colors[it], colors[it + 1]) }
     check(maxStep < 30) { "battery gradient jumps too abruptly: $maxStep" }
-    println("OK: level gradient (red->green), dedicated charging color, flame danger and tier mapping")
+    println("OK: level gradient (red->green), flame danger and tier mapping")
 }
