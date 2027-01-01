@@ -1,6 +1,6 @@
 [package]
 name = "eclipse"
-version = "1.2.12-t0x5.v0.11"
+version = "1.2.12-t0x5.v0.12"
 edition = "2021"
 description = "小米温控管理核心"
 license = "GPL-3.0-or-later"

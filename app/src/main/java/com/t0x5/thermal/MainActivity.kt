@@ -107,6 +107,7 @@ private val tabMotion =
 private enum class Screen : NavKey {
     Main,
     Theme,
+    Cooler,
     About,
 }
 
@@ -154,6 +155,14 @@ private fun App(vm: Dashboard) {
                             .safeDrawingPadding()
                     ) {
                         ThemePage(vm, ::close)
+                    }
+                Screen.Cooler ->
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .safeDrawingPadding()
+                    ) {
+                        CoolerPage(::close)
                     }
                 Screen.About -> if (LocalMi.current) AboutPage(vm.updates, ::close) else MaterialAbout(vm.updates, ::close)
             }
@@ -341,6 +350,10 @@ private fun MainPages(vm: Dashboard, active: Boolean, open: (Screen) -> Unit) {
                                     openAbout = {
                                         focus.clearFocus()
                                         open(Screen.About)
+                                    },
+                                    openCooler = {
+                                        focus.clearFocus()
+                                        open(Screen.Cooler)
                                     },
                                 )
                             !vm.linked && vm.busy ->

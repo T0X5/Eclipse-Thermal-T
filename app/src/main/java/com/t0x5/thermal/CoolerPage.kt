@@ -1,0 +1,600 @@
+package com.t0x5.thermal
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.BatteryManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.BasicComponent as MiRow
+import top.yukonga.miuix.kmp.basic.Icon as MiIcon
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun CoolerEntry(open: () -> Unit) {
+    if (LocalMi.current) {
+        MiSection {
+            MiRow(
+                title = "飞智 B8X 散热器",
+                summary = "蓝牙连接 · 实时活动",
+                startAction = {
+                    MiIcon(
+                        MiuixIcons.Symbol.CoolingFan.toImageVector(weight = 620f),
+                        null,
+                        Modifier.size(22.dp),
+                        tint = MiuixTheme.colorScheme.onSurface,
+                    )
+                },
+                endActions = { MiNext() },
+                onClick = open,
+                insideMargin = PaddingValues(20.dp, 15.dp),
+            )
+        }
+    } else {
+        val c = MaterialTheme.colorScheme
+        Surface(onClick = open, shape = RoundedCornerShape(26.dp), color = c.surfaceContainer) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    Modifier.size(40.dp).background(c.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        MiuixIcons.Symbol.CoolingFan.toImageVector(weight = 620f),
+                        null,
+                        Modifier.size(22.dp),
+                        tint = c.onPrimaryContainer,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "飞智 B8X 散热器",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "蓝牙连接 · 实时活动",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+                MiNext()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CoolerPage(back: () -> Unit) {
+    val ctx = LocalContext.current
+    val state by CoolerRepository.state.collectAsState()
+    val c = MaterialTheme.colorScheme
+
+    LaunchedEffect(Unit) { CoolerRepository.init(ctx) }
+
+    val requiredPermissions =
+        remember {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_SCAN,
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                )
+            else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    fun hasBlePermission(): Boolean =
+        requiredPermissions.all {
+            ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED
+        }
+    val scanLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { result ->
+            if (result.values.all { it }) {
+                CoolerRepository.init(ctx)
+                CoolerRepository.startScan()
+            }
+        }
+    val notificationLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { result ->
+            if (result[Manifest.permission.POST_NOTIFICATIONS] != false) {
+                CoolerRepository.setLive(ctx, true)
+            }
+        }
+
+    var batteryTemp by remember { mutableStateOf<Float?>(null) }
+    DisposableEffect(ctx) {
+        val receiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    val t =
+                        intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -999) ?: -999
+                    if (t > 0) batteryTemp = t / 10f
+                }
+            }
+        val sticky =
+            ctx.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val t = sticky?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -999) ?: -999
+        if (t > 0) batteryTemp = t / 10f
+        onDispose { runCatching { ctx.unregisterReceiver(receiver) } }
+    }
+
+    var cpuTemp by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            cpuTemp = withContext(Dispatchers.IO) { readCpuTemp() }
+            delay(2000)
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp)
+            .padding(top = 6.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = back, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    MiuixIcons.Symbol.ChevronBackward.toImageVector(weight = 620f),
+                    "返回",
+                    Modifier.size(26.dp),
+                    tint = c.onSurface,
+                )
+            }
+            Text("飞智 B8X", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
+            Spacer(Modifier.weight(1f))
+            when {
+                state.connected -> {
+                    Box(Modifier.size(8.dp).background(Color(0xFF34D399), CircleShape))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "已连接",
+                        fontSize = 13.sp,
+                        color = Color(0xFF34D399),
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                state.scanning -> Text("扫描中…", fontSize = 13.sp, color = c.onSurfaceVariant)
+            }
+        }
+        CoolerHeroCard(state, cpuTemp, batteryTemp)
+        CoolerConnectionCard(
+            state = state,
+            onScan = {
+                if (hasBlePermission()) {
+                    CoolerRepository.init(ctx)
+                    CoolerRepository.startScan()
+                } else {
+                    scanLauncher.launch(requiredPermissions)
+                }
+            },
+            onDisconnect = { CoolerRepository.disconnect() },
+        )
+        CoolerModeCard(state)
+        CoolerLiveCard(
+            state = state,
+            onChange = { on ->
+                if (on) {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(
+                            ctx,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationLauncher.launch(
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+                        )
+                    } else {
+                        CoolerRepository.init(ctx)
+                        CoolerRepository.setLive(ctx, true)
+                    }
+                } else {
+                    CoolerRepository.setLive(ctx, false)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CoolerHeroCard(
+    state: CoolerState,
+    cpuTemp: Float?,
+    batteryTemp: Float?,
+) {
+    val c = MaterialTheme.colorScheme
+    val status = state.status
+    val tempText = status?.let { "${CoolerProtocol.formatTemp(it.coldTempC)}°C" } ?: "--"
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = c.surfaceContainer,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("冷面温度", fontSize = 13.sp, color = c.onSurfaceVariant)
+                    Text(
+                        tempText,
+                        fontSize = 46.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.onSurface,
+                    )
+                }
+                CoolerFanBadge(state.connected, status?.fanRpm ?: 0)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                CoolerMetric(
+                    "CPU",
+                    cpuTemp?.let { String.format(java.util.Locale.US, "%.1f°C", it) } ?: "—",
+                )
+                CoolerMetric(
+                    "电池",
+                    batteryTemp?.let { String.format(java.util.Locale.US, "%.0f°C", it) }
+                        ?: "—",
+                )
+                CoolerMetric("热面", status?.let { "${it.hotTempC}°C" } ?: "—")
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                CoolerMetric("转速", status?.let { "${it.fanRpm} RPM" } ?: "—")
+                CoolerMetric("制冷档", status?.let { "${it.coldLevel}" } ?: "—")
+                CoolerMetric("风扇档", status?.let { "${it.windLevel}" } ?: "—")
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoolerFanBadge(connected: Boolean, rpm: Int) {
+    val transition = rememberInfiniteTransition(label = "coolerFan")
+    val angle by
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation =
+                        tween(
+                            durationMillis = if (connected && rpm > 0) 900 else 4000,
+                            easing = LinearEasing,
+                        ),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            label = "coolerFanAngle",
+        )
+    Box(
+        Modifier.size(104.dp)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(listOf(Color(0xFF38BDF8), Color(0xFF1D4ED8)))
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            MiuixIcons.Symbol.CoolingFan.toImageVector(weight = 620f),
+            null,
+            Modifier.size(54.dp).graphicsLayer {
+                rotationZ = if (connected) angle else 0f
+            },
+            tint = Color.White,
+        )
+    }
+}
+
+@Composable
+private fun CoolerMetric(label: String, value: String) {
+    val c = MaterialTheme.colorScheme
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(vertical = 4.dp),
+    ) {
+        Text(label, fontSize = 12.sp, color = c.onSurfaceVariant)
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
+    }
+}
+
+@Composable
+private fun CoolerConnectionCard(
+    state: CoolerState,
+    onScan: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (state.connected) {
+                Text("已连接 ${state.mac}", fontSize = 14.sp, color = c.onSurface)
+                Text(
+                    "供电能力 ${state.status?.powerLabel ?: "—"} · 信号 ${state.rssi} dBm",
+                    fontSize = 12.sp,
+                    color = c.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onDisconnect,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("断开连接")
+                }
+            } else {
+                Text(
+                    state.error
+                        ?: if (state.scanning) "正在扫描附近的飞智 B8X…"
+                        else "靠近散热器并开机，然后开始扫描",
+                    fontSize = 13.sp,
+                    color = if (state.error != null) c.error else c.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onScan,
+                    enabled = !state.scanning && !state.connecting,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (state.scanning) "扫描中…" else "扫描附近散热器")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoolerModeCard(state: CoolerState) {
+    val c = MaterialTheme.colorScheme
+    val status = state.status
+    val connected = state.connected && status != null
+    val freeze = status?.freezeOn == true
+    val mode = status?.runMode
+    var target by remember { mutableFloatStateOf(10f) }
+    var wind by remember { mutableFloatStateOf(5000f) }
+    LaunchedEffect(status?.targetTemp, status?.windLevel, mode) {
+        status?.let {
+            if (it.targetTemp in 1..20) target = it.targetTemp.toFloat()
+            if (it.windLevel in 4000..5500) wind = it.windLevel.toFloat()
+        }
+    }
+    Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "散热模式",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.onSurface,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CoolerModeTab(
+                    "智能变频",
+                    selected = connected && !freeze && mode == 0,
+                    enabled = connected,
+                    modifier = Modifier.weight(1f),
+                ) { CoolerRepository.applySmart(0) }
+                CoolerModeTab(
+                    "固定功率",
+                    selected = connected && !freeze && mode == 1,
+                    enabled = connected,
+                    modifier = Modifier.weight(1f),
+                ) { CoolerRepository.applyFixed(0) }
+                CoolerModeTab(
+                    "专家模式",
+                    selected = connected && !freeze && mode == 3,
+                    enabled = connected,
+                    modifier = Modifier.weight(1f),
+                ) { CoolerRepository.applyExpert(10, 5000) }
+                CoolerModeTab(
+                    "超频模式",
+                    selected = connected && freeze,
+                    enabled = connected && status?.powerTier == 2,
+                    modifier = Modifier.weight(1f),
+                ) { CoolerRepository.setFreeze(!freeze) }
+            }
+            when {
+                freeze -> {
+                    Text(
+                        "超频体验进行中：制冷输出会拉满，设备断连后自动退出。",
+                        fontSize = 12.sp,
+                        color = c.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = { CoolerRepository.setFreeze(false) },
+                        enabled = connected,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("退出超频体验")
+                    }
+                }
+                mode == 0 -> {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CoolerProtocol.smartPresets.forEachIndexed { index, preset ->
+                            CoolerPresetButton(
+                                name = preset.name,
+                                selected = status?.targetTemp == preset.targetTemp,
+                                enabled = connected,
+                                modifier = Modifier.weight(1f),
+                            ) { CoolerRepository.applySmart(index) }
+                        }
+                    }
+                }
+                mode == 1 -> {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CoolerProtocol.fixedPresets.forEachIndexed { index, preset ->
+                            CoolerPresetButton(
+                                name = preset.name,
+                                selected = status?.coldLevel == preset.cold,
+                                enabled = connected,
+                                modifier = Modifier.weight(1f),
+                            ) { CoolerRepository.applyFixed(index) }
+                        }
+                    }
+                }
+                mode == 3 -> {
+                    Text("目标温度 ${target.toInt()}°C", fontSize = 13.sp, color = c.onSurface)
+                    Slider(
+                        value = target,
+                        onValueChange = { target = it },
+                        valueRange = 1f..20f,
+                        steps = 18,
+                    )
+                    Text("风扇上限 ${wind.toInt()} RPM", fontSize = 13.sp, color = c.onSurface)
+                    Slider(
+                        value = wind,
+                        onValueChange = { wind = it },
+                        valueRange = 4000f..5500f,
+                        steps = 14,
+                    )
+                    Button(
+                        onClick = { CoolerRepository.applyExpert(target.toInt(), wind.toInt()) },
+                        enabled = connected,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("应用专家模式")
+                    }
+                }
+                else -> {
+                    Text(
+                        "连接散热器后选择散热模式",
+                        fontSize = 13.sp,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoolerModeTab(
+    text: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) c.primary else c.surfaceVariant,
+        contentColor = if (selected) c.onPrimary else c.onSurfaceVariant,
+    ) {
+        Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoolerPresetButton(
+    name: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) c.secondaryContainer else c.surfaceVariant,
+        contentColor = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
+    ) {
+        Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(
+                name,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoolerLiveCard(state: CoolerState, onChange: (Boolean) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "实时活动",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.onSurface,
+                )
+                Text(
+                    "在通知栏/锁屏显示 B8X 温度、转速和快捷按钮",
+                    fontSize = 12.sp,
+                    color = c.onSurfaceVariant,
+                )
+            }
+            Switch(checked = state.live, onCheckedChange = onChange)
+        }
+    }
+}
+
+private fun readCpuTemp(): Float? {
+    val zones =
+        java.io.File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }
+            ?: return null
+    for (zone in zones) {
+        val type =
+            runCatching { java.io.File(zone, "type").readText().trim() }.getOrNull() ?: continue
+        if (!type.contains("cpu", true) &&
+            !type.contains("soc", true) &&
+            !type.contains("tsens", true) &&
+            !type.contains("ap", true)
+        ) {
+            continue
+        }
+        val raw =
+            runCatching { java.io.File(zone, "temp").readText().trim().toInt() }.getOrNull()
+                ?: continue
+        if (raw > 0) return raw / 1000f
+    }
+    return null
+}

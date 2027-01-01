@@ -117,7 +117,12 @@ private fun directoryFieldModifier(): Modifier {
 }
 
 @Composable
-internal fun Tools(vm: Dashboard, openTheme: () -> Unit, openAbout: () -> Unit) {
+internal fun Tools(
+    vm: Dashboard,
+    openTheme: () -> Unit,
+    openAbout: () -> Unit,
+    openCooler: () -> Unit,
+) {
     var src by rememberSaveable { mutableStateOf("sys") }
     var op by rememberSaveable { mutableStateOf("dec") }
     val extState = rememberTextFieldState()
@@ -140,6 +145,7 @@ internal fun Tools(vm: Dashboard, openTheme: () -> Unit, openAbout: () -> Unit) 
         verticalArrangement = Arrangement.spacedBy(if (mi) 12.dp else 14.dp),
     ) {
         ThemeEntry(vm, openTheme)
+        CoolerEntry(openCooler)
         AboutEntry(openAbout)
         if (!vm.linked) {
             Block {
