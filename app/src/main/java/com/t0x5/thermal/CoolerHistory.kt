@@ -2,6 +2,8 @@ package com.t0x5.thermal
 
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
 
 /** One timestamped temperature sample (cold plate + host CPU / battery). */
 data class CoolerSample(
@@ -67,6 +69,58 @@ object CoolerHistory {
     }
 
     fun label(hours: Int): String = "近 $hours 小时"
+
+    /** Decimates each continuous segment separately so real recording gaps stay visible. */
+    fun decimateSegments(samples: List<CoolerSample>, maxPoints: Int): List<CoolerSample> {
+        if (maxPoints < 2 || samples.size <= maxPoints) return samples
+        val out = ArrayList<CoolerSample>(maxPoints + 8)
+        val step = (samples.size + maxPoints - 1) / maxPoints
+        var segStart = 0
+        for (i in 1..samples.size) {
+            val broken =
+                i == samples.size || samples[i].timeMs - samples[i - 1].timeMs > GAP_MS
+            if (broken) {
+                val end = i - 1
+                var k = segStart
+                while (k <= end) {
+                    out.add(samples[k])
+                    if (end - k < step) break
+                    k += step
+                }
+                val last = samples[end]
+                if (out.last().timeMs != last.timeMs) out.add(last)
+                segStart = i
+            }
+        }
+        return out
+    }
+
+    /** Round chart ticks (0/50/100 style) inside [lo, hi]. */
+    fun niceTicks(lo: Float, hi: Float, target: Int = 3): List<Float> {
+        val span = (hi - lo).coerceAtLeast(0.001f)
+        val raw = span / target.coerceAtLeast(1)
+        val magnitude = 10.0.pow(floor(log10(raw.toDouble()))).toFloat()
+        val norm = raw / magnitude
+        val step =
+            when {
+                norm <= 1f -> magnitude
+                norm <= 2f -> 2f * magnitude
+                norm <= 2.5f -> 2.5f * magnitude
+                norm <= 5f -> 5f * magnitude
+                else -> 10f * magnitude
+            }
+        val first = ceil((lo / step).toDouble() - 1e-4).toFloat() * step
+        val ticks = ArrayList<Float>()
+        var v = first
+        var guard = 0
+        while (v <= hi + step * 0.001f && guard < 20) {
+            ticks.add(if (kotlin.math.abs(v) < step * 0.0001f) 0f else v)
+            v += step
+            guard++
+        }
+        if (ticks.isEmpty()) ticks.add((lo + hi) / 2f)
+        return ticks
+    }
 
     /** Rounds a combined temperature range out to readable 5-degree bounds for the unified chart. */
     fun niceBounds(minV: Float, maxV: Float): Pair<Float, Float> {

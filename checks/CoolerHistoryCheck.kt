@@ -53,5 +53,22 @@ fun main() {
     assertEq("niceBounds bad input", CoolerHistory.niceBounds(Float.NaN, 10f), 0f to 40f)
     val bounded = CoolerHistory.niceBounds(26.3f, 31.7f)
     check(bounded.first <= 26.3f && bounded.second >= 31.7f) { "niceBounds must cover range: $bounded" }
+    assertEq("niceTicks wide", CoolerHistory.niceTicks(-20f, 110f), listOf(0f, 50f, 100f))
+    assertEq("niceTicks small", CoolerHistory.niceTicks(0f, 10f), listOf(0f, 5f, 10f))
+    assertEq("niceTicks battery", CoolerHistory.niceTicks(25f, 35f), listOf(25f, 30f, 35f))
+    val segSamples =
+        listOf(
+            CoolerSample(0, 1f),
+            CoolerSample(10_000, 2f),
+            CoolerSample(20_000, 3f),
+            CoolerSample(180_000, 4f),
+            CoolerSample(190_000, 5f),
+        )
+    val decimated = CoolerHistory.decimateSegments(segSamples, 2)
+    assertEq("segmented decimate keeps 4 points", decimated.size, 4)
+    assertEq("segmented decimate first", decimated.first().timeMs, 0L)
+    assertEq("segmented decimate seg2 first", decimated[2].timeMs, 180_000L)
+    assertEq("segmented decimate last", decimated.last().timeMs, 190_000L)
+    check(decimated[1].timeMs < decimated[2].timeMs) { "segments must stay separated" }
     println("OK: cooler history prune/window/decimate/persist codec")
 }

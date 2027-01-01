@@ -43,6 +43,40 @@ public final class FusionState {
     public int countdown = 0;
     public long lastUpdateMs = 0L;
 
+    /** Shallow copy used for optimistic UI updates before the next bridge poll confirms. */
+    public FusionState copy() {
+        FusionState c = new FusionState();
+        c.connState = connState;
+        c.displayName = displayName;
+        c.deviceName = deviceName;
+        c.macAddress = macAddress;
+        c.hasTelemetry = hasTelemetry;
+        c.coldTempC = coldTempC;
+        c.hotTempC = hotTempC;
+        c.runMode = runMode;
+        c.smartPreset = smartPreset;
+        c.fixedPreset = fixedPreset;
+        c.freezeMode = freezeMode;
+        c.powerTier = powerTier;
+        c.coldLevel = coldLevel;
+        c.coldRunLevel = coldRunLevel;
+        c.windLevel = windLevel;
+        c.windRunLevel = windRunLevel;
+        c.coldOutput = coldOutput;
+        c.windDuty = windDuty;
+        c.rpm = rpm;
+        c.targetTemp = targetTemp;
+        c.quickSwitch = quickSwitch;
+        c.ledEnabled = ledEnabled;
+        c.ledMode = ledMode;
+        c.protectionFlags = protectionFlags;
+        c.timedOn = timedOn;
+        c.timedRepeat = timedRepeat;
+        c.countdown = countdown;
+        c.lastUpdateMs = lastUpdateMs;
+        return c;
+    }
+
     public boolean isConnected() {
         return connState == ConnState.CONNECTED;
     }

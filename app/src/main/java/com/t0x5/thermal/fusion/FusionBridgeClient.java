@@ -22,6 +22,8 @@ import java.util.concurrent.CopyOnWriteArraySet;
 public final class FusionBridgeClient {
     private static final String TAG = "ThermalFusion";
     private static final long POLL_INTERVAL_MS = 800L;
+    private static final long DIALOG_POLL_INTERVAL_MS = 320L;
+    private static final long AFTER_COMMAND_POLL_MS = 60L;
 
     public interface Listener {
         void onStateChanged(FusionState state);
@@ -38,6 +40,7 @@ public final class FusionBridgeClient {
     private boolean uiVisible = false;
     private boolean dialogVisible = false;
     private boolean bindAttempted = false;
+    private volatile boolean forceNextPublish = false;
 
     private final Runnable pollRunnable = new Runnable() {
         @Override
@@ -45,7 +48,7 @@ public final class FusionBridgeClient {
             if (binder == null) return;
             pollNow();
             if (uiVisible || dialogVisible) {
-                main.postDelayed(this, POLL_INTERVAL_MS);
+                main.postDelayed(this, dialogVisible ? DIALOG_POLL_INTERVAL_MS : POLL_INTERVAL_MS);
             }
         }
     };
@@ -237,6 +240,11 @@ public final class FusionBridgeClient {
             data.writeInt(c);
             bnd.transact(FusionIpc.CODE_COMMAND, data, reply, 0);
             reply.readInt();
+            forceNextPublish = true;
+            if (uiVisible || dialogVisible) {
+                main.removeCallbacks(pollRunnable);
+                main.postDelayed(pollRunnable, AFTER_COMMAND_POLL_MS);
+            }
         } catch (Throwable t) {
             Log.w(TAG, "sendCommand(" + cmd + ") failed: " + t);
         } finally {
@@ -255,7 +263,10 @@ public final class FusionBridgeClient {
             Bundle bundle = reply.readBundle(FusionState.class.getClassLoader());
             if (bundle == null) return;
             FusionState next = readState(bundle);
-            if (!sameState(state, next)) publish(next);
+            if (forceNextPublish || !sameState(state, next)) {
+                forceNextPublish = false;
+                publish(next);
+            }
         } catch (Throwable t) {
             Log.w(TAG, "pollState failed: " + t);
         } finally {

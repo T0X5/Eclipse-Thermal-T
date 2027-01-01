@@ -132,6 +132,18 @@ internal fun CoolerPage(back: () -> Unit) {
                 CoolerRepository.setLive(ctx, true)
             }
         }
+    var askedNotify by remember { mutableStateOf(false) }
+    LaunchedEffect(state.live) {
+        if (state.live && !askedNotify && Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                ctx,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askedNotify = true
+            notificationLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
+    }
 
     var batteryTemp by remember { mutableStateOf<Float?>(null) }
     DisposableEffect(ctx) {
@@ -689,7 +701,7 @@ private fun CoolerLiveCard(state: CoolerState, onChange: (Boolean) -> Unit) {
                     color = c.onSurface,
                 )
                 Text(
-                    "在通知栏/锁屏显示温度、转速和快捷按钮",
+                    "连接后自动显示在通知栏/锁屏，并记住开关",
                     fontSize = 12.sp,
                     color = c.onSurfaceVariant,
                 )
@@ -868,7 +880,7 @@ private fun CoolerTemperatureCard(state: CoolerState) {
     val now = System.currentTimeMillis()
     val windowMs = windowHours * 60L * 60L * 1000L
     val windowData = CoolerHistory.window(state.temperatureHistory, now, windowMs)
-    val chartSamples = CoolerHistory.decimate(windowData, 160)
+    val chartSamples = CoolerHistory.decimateSegments(windowData, 160)
     val series =
         listOf(
             Triple("冷面", Color(0xFF38BDF8), chartSamples.map { it.timeMs to it.tempC }),
@@ -885,6 +897,10 @@ private fun CoolerTemperatureCard(state: CoolerState) {
         else CoolerHistory.niceBounds(shownValues.minOrNull() ?: 0f, shownValues.maxOrNull() ?: 40f)
     val hasCurve =
         series.withIndex().any { (index, item) -> visible[index] && item.third.size > 1 }
+    val hasGap =
+        (1 until chartSamples.size).any {
+            chartSamples[it].timeMs - chartSamples[it - 1].timeMs > CoolerHistory.GAP_MS
+        }
     Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),
@@ -952,12 +968,18 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                             color = labelColor.toArgb()
                             textSize = 10.sp.toPx()
                         }
-                    val gridColor = labelColor.copy(alpha = .12f)
-                    val levels = listOf(hi, (lo + hi) / 2f, lo)
-                    levels.forEach { value ->
+                    val gridColor = labelColor.copy(alpha = .10f)
+                    val ticks = CoolerHistory.niceTicks(lo, hi)
+                    ticks.forEach { value ->
                         val gy = bottom - (bottom - top) * ((value - lo) / span)
                         drawLine(gridColor, Offset(left, gy), Offset(right, gy), 1.dp.toPx())
-                        val text = String.format(java.util.Locale.US, "%.0f°", value)
+                        val isInt = kotlin.math.abs(value - kotlin.math.round(value)) < 0.05f
+                        val text =
+                            String.format(
+                                java.util.Locale.US,
+                                if (isInt) "%.0f°" else "%.1f°",
+                                value,
+                            )
                         val tw = labelPaint.measureText(text)
                         drawContext.canvas.nativeCanvas.drawText(
                             text,
@@ -1001,6 +1023,14 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                             hi = hi,
                         )
                     }
+                }
+                if (hasGap) {
+                    Text(
+                        "曲线虚线段表示散热器断连期间，数据未记录",
+                        fontSize = 10.sp,
+                        color = c.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 34.dp),
+                    )
                 }
             } else {
                 Box(
@@ -1073,8 +1103,7 @@ private fun DrawScope.drawCoolerSeries(
     fun x(ms: Long): Float =
         left + (right - left) * ((ms - startMs).toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
     fun y(v: Float): Float = bottom - (bottom - top) * ((v - lo) / span).coerceIn(0f, 1f)
-    fun drawRun(from: Int, to: Int) {
-        if (to <= from) return
+    fun buildPath(from: Int, to: Int): Path {
         val path = Path()
         path.moveTo(x(points[from].first), y(points[from].second))
         for (i in from until to) {
@@ -1096,6 +1125,70 @@ private fun DrawScope.drawCoolerSeries(
             val cp2y = (y2 - (y3 - y1) / 6f).coerceIn(top, bottom)
             path.cubicTo(cp1x, cp1y, cp2x, cp2y, x2, y2)
         }
+        return path
+    }
+    val runs = mutableListOf<IntRange>()
+    var runStart = 0
+    for (i in 1 until points.size) {
+        if (points[i].first - points[i - 1].first > CoolerHistory.GAP_MS) {
+            runs.add(runStart until i)
+            runStart = i
+        }
+    }
+    runs.add(runStart..points.lastIndex)
+    // Soft gradient area under each measured segment.
+    runs.forEach { range ->
+        if (range.last <= range.first) return@forEach
+        val line = buildPath(range.first, range.last)
+        val area = Path()
+        area.addPath(line)
+        area.lineTo(x(points[range.last].first), bottom)
+        area.lineTo(x(points[range.first].first), bottom)
+        area.close()
+        drawPath(
+            area,
+            Brush.verticalGradient(
+                listOf(color.copy(alpha = .16f), color.copy(alpha = .0f)),
+                startY = top,
+                endY = bottom,
+            ),
+        )
+    }
+    // Dashed bridges make disconnected stretches readable without faking samples.
+    for (i in 0 until runs.size - 1) {
+        val from = points[runs[i].last]
+        val to = points[runs[i + 1].first]
+        val x0 = x(from.first)
+        val y0 = y(from.second)
+        val x1 = x(to.first)
+        val y1 = y(to.second)
+        val midX = (x0 + x1) / 2f
+        val bridge = Path()
+        bridge.moveTo(x0, y0)
+        bridge.cubicTo(midX, y0, midX, y1, x1, y1)
+        drawPath(
+            bridge,
+            color.copy(alpha = .38f),
+            style =
+                Stroke(
+                    width = 1.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                    pathEffect =
+                        PathEffect.dashPathEffect(
+                            floatArrayOf(4.dp.toPx(), 5.dp.toPx()),
+                            0f,
+                        ),
+                ),
+        )
+    }
+    runs.forEach { range ->
+        if (range.last <= range.first) {
+            val p = points[range.first]
+            drawCircle(color, 2.4.dp.toPx(), Offset(x(p.first), y(p.second)))
+            return@forEach
+        }
+        val path = buildPath(range.first, range.last)
         drawPath(
             path,
             color.copy(alpha = .16f),
@@ -1107,15 +1200,8 @@ private fun DrawScope.drawCoolerSeries(
             style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
-    var segmentStart = 0
-    for (i in 1 until points.size) {
-        if (points[i].first - points[i - 1].first > CoolerHistory.GAP_MS) {
-            drawRun(segmentStart, i - 1)
-            segmentStart = i
-        }
-    }
-    drawRun(segmentStart, points.lastIndex)
     val last = points.last()
+    drawCircle(color.copy(alpha = .20f), 6.dp.toPx(), Offset(x(last.first), y(last.second)))
     drawCircle(color, 3.2.dp.toPx(), Offset(x(last.first), y(last.second)))
 }
 

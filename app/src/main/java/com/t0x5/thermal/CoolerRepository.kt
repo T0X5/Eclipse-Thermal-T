@@ -66,8 +66,10 @@ internal object CoolerRepository {
                 customName = prefs.getString("custom_name", "") ?: "",
                 mac = prefs.getString("last_mac", "") ?: "",
                 deviceName = prefs.getString("last_name", "") ?: "",
+                live = prefs.getBoolean("live_enabled", true),
             )
         loadHistory(ctx)
+        if (_state.value.live && !_state.value.connected) scheduleDismissIfNeeded()
         val b = CoolerBle(ctx)
         b.listener =
             object : CoolerBle.Listener {
@@ -113,6 +115,7 @@ internal object CoolerRepository {
                             connected = true,
                             error = null,
                         )
+                    if (_state.value.live) startLiveService()
                     b.write(CoolerProtocol.handshake())
                     b.write(CoolerProtocol.queryLed())
                     b.write(CoolerProtocol.queryTimer())
@@ -385,13 +388,22 @@ internal object CoolerRepository {
     fun setLive(context: Context, enabled: Boolean) {
         val ctx = context.applicationContext
         appContext = ctx
+        ctx.getSharedPreferences("cooler", Context.MODE_PRIVATE).edit()
+            .putBoolean("live_enabled", enabled).apply()
         _state.value = _state.value.copy(live = enabled)
         if (enabled) {
-            ContextCompat.startForegroundService(ctx, Intent(ctx, CoolerService::class.java))
+            startLiveService()
             if (!_state.value.connected) scheduleDismissIfNeeded()
         } else {
             cancelDismiss()
             ctx.stopService(Intent(ctx, CoolerService::class.java))
+        }
+    }
+
+    private fun startLiveService() {
+        val ctx = appContext ?: return
+        runCatching {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, CoolerService::class.java))
         }
     }
 
@@ -402,9 +414,8 @@ internal object CoolerRepository {
             Runnable {
                 dismissRunnable = null
                 val st = _state.value
-                if (st.live && !st.connected) {
+                if (!st.connected) {
                     val ctx = appContext ?: return@Runnable
-                    _state.value = st.copy(live = false)
                     ctx.stopService(Intent(ctx, CoolerService::class.java))
                 }
             }

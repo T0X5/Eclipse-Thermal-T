@@ -1,5 +1,7 @@
 package com.t0x5.thermal.fusion;
 
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
@@ -26,6 +28,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -91,6 +94,9 @@ public final class FusionDetailDialog {
         ImageView toggleBadgeIcon;
         TextView toggleTitleView;
         TextView toggleHintView;
+        GradientDrawable toggleBadgeBg;
+        Boolean badgeActive;
+        Boolean heroGlowActive;
 
         SegmentedPill modePill;
         View smartSubWrap;
@@ -249,8 +255,13 @@ public final class FusionDetailDialog {
         badgeIv.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         badgeWrap.addView(badgeIv);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setColor(0x30FFFFFF);
+        badgeWrap.setBackground(badgeBg);
         h.toggleBadgeView = badgeWrap;
         h.toggleBadgeIcon = badgeIv;
+        h.toggleBadgeBg = badgeBg;
         toggleCard.addView(badgeWrap);
 
         TextView toggleTitle = new TextView(context);
@@ -269,6 +280,7 @@ public final class FusionDetailDialog {
         toggleCard.addView(toggleHint);
         h.toggleHintView = toggleHint;
 
+        addPressScale(toggleCard);
         toggleCard.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -278,8 +290,12 @@ public final class FusionDetailDialog {
                     Toast.makeText(h.context, "正在连接散热器...", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                boolean oc = s.freezeMode || s.runMode == 2;
-                h.client.setFreeze(!oc);
+                boolean next = !(s.freezeMode || s.runMode == 2);
+                FusionState preview = h.state.copy();
+                preview.freezeMode = next;
+                preview.runMode = next ? 2 : (preview.runMode == 2 ? 0 : preview.runMode);
+                bind(h.context, h, preview);
+                h.client.setFreeze(next);
             }
         });
         card.addView(toggleCard);
@@ -299,15 +315,36 @@ public final class FusionDetailDialog {
                     public void onSelected(int index) {
                         if (!ensureOnline(h)) return;
                         FusionState s = h.client.getStateSnapshot();
+                        FusionState preview = h.state.copy();
                         if (index == 0) {
-                            h.client.applySmart(clamp(s.smartPreset, 0, 2));
+                            int preset = clamp(s.smartPreset, 0, 2);
+                            preview.runMode = 0;
+                            preview.freezeMode = false;
+                            preview.smartPreset = preset;
+                            bind(h.context, h, preview);
+                            h.client.applySmart(preset);
                         } else if (index == 1) {
-                            h.client.applyFixed(clamp(s.fixedPreset, 0, 2));
+                            int preset = clamp(s.fixedPreset, 0, 2);
+                            preview.runMode = 1;
+                            preview.freezeMode = false;
+                            preview.fixedPreset = preset;
+                            bind(h.context, h, preview);
+                            h.client.applyFixed(preset);
                         } else if (index == 2) {
-                            h.client.applyExpert(clamp(h.targetValue, 1, 20),
-                                    clamp(h.windValue, 4000, 5500));
+                            int t = clamp(h.targetValue, 1, 20);
+                            int w = clamp(h.windValue, 4000, 5500);
+                            preview.runMode = 3;
+                            preview.freezeMode = false;
+                            preview.targetTemp = t;
+                            preview.windLevel = w;
+                            bind(h.context, h, preview);
+                            h.client.applyExpert(t, w);
                         } else {
-                            h.client.setFreeze(!(s.freezeMode || s.runMode == 2));
+                            boolean next = !(s.freezeMode || s.runMode == 2);
+                            preview.freezeMode = next;
+                            preview.runMode = next ? 2 : (preview.runMode == 2 ? 0 : preview.runMode);
+                            bind(h.context, h, preview);
+                            h.client.setFreeze(next);
                         }
                     }
                 });
@@ -328,6 +365,11 @@ public final class FusionDetailDialog {
                     @Override
                     public void onSelected(int index) {
                         if (!ensureOnline(h)) return;
+                        FusionState preview = h.state.copy();
+                        preview.runMode = 0;
+                        preview.freezeMode = false;
+                        preview.smartPreset = index;
+                        bind(h.context, h, preview);
                         h.client.applySmart(index);
                     }
                 });
@@ -350,6 +392,11 @@ public final class FusionDetailDialog {
                     @Override
                     public void onSelected(int index) {
                         if (!ensureOnline(h)) return;
+                        FusionState preview = h.state.copy();
+                        preview.runMode = 1;
+                        preview.freezeMode = false;
+                        preview.fixedPreset = index;
+                        bind(h.context, h, preview);
                         h.client.applyFixed(index);
                     }
                 });
@@ -415,6 +462,12 @@ public final class FusionDetailDialog {
                 h.draggingTarget = false;
                 h.targetValue = 1 + Math.round(progress * 19 / 100f);
                 if (ensureOnline(h)) {
+                    FusionState preview = h.state.copy();
+                    preview.runMode = 3;
+                    preview.freezeMode = false;
+                    preview.targetTemp = h.targetValue;
+                    preview.windLevel = h.windValue;
+                    bind(h.context, h, preview);
                     h.client.applyExpert(h.targetValue, h.windValue);
                 }
             }
@@ -472,6 +525,12 @@ public final class FusionDetailDialog {
                 h.draggingWind = false;
                 h.windValue = 4000 + Math.round(progress * 15 / 100f) * 100;
                 if (ensureOnline(h)) {
+                    FusionState preview = h.state.copy();
+                    preview.runMode = 3;
+                    preview.freezeMode = false;
+                    preview.targetTemp = h.targetValue;
+                    preview.windLevel = h.windValue;
+                    bind(h.context, h, preview);
                     h.client.applyExpert(h.targetValue, h.windValue);
                 }
             }
@@ -509,13 +568,18 @@ public final class FusionDetailDialog {
         ocButton.setBackground(roundRect(COLOR_BLUE, 16f));
         ocButton.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, FusionArtwork.dp(context, 42)));
+        addPressScale(ocButton);
         ocButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!ensureOnline(h)) return;
                 FusionState s = h.client.getStateSnapshot();
-                boolean oc = s.freezeMode || s.runMode == 2;
-                h.client.setFreeze(!oc);
+                boolean next = !(s.freezeMode || s.runMode == 2);
+                FusionState preview = h.state.copy();
+                preview.freezeMode = next;
+                preview.runMode = next ? 2 : (preview.runMode == 2 ? 0 : preview.runMode);
+                bind(h.context, h, preview);
+                h.client.setFreeze(next);
             }
         });
         overclockCard.addView(ocButton);
@@ -536,13 +600,22 @@ public final class FusionDetailDialog {
                     @Override
                     public void onSelected(int index) {
                         if (!ensureOnline(h)) return;
+                        FusionState preview = h.state.copy();
                         if (index == 0) {
+                            preview.ledEnabled = true;
+                            preview.ledMode = 0x03;
+                            bind(h.context, h, preview);
                             h.client.setLedPower(true);
                             h.client.setLedEffect(0x03, h.brightness);
                         } else if (index == 1) {
+                            preview.ledEnabled = true;
+                            preview.ledMode = 0x0B;
+                            bind(h.context, h, preview);
                             h.client.setLedPower(true);
                             h.client.setLedEffect(0x0B, h.brightness);
                         } else {
+                            preview.ledEnabled = false;
+                            bind(h.context, h, preview);
                             h.client.setLedPower(false);
                         }
                     }
@@ -562,6 +635,7 @@ public final class FusionDetailDialog {
         mbLp.topMargin = FusionArtwork.dp(context, 16);
         moreBtn.setLayoutParams(mbLp);
         applyPanelMaterial(hostCl, context, moreBtn, 1, 25f, 0x2EFFFFFF, h.materialViews);
+        addPressScale(moreBtn);
         moreBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -603,6 +677,10 @@ public final class FusionDetailDialog {
                 @Override
                 public void onClick(View v) {
                     if (!ensureOnline(h)) return;
+                    FusionState preview = h.state.copy();
+                    preview.ledEnabled = true;
+                    preview.ledMode = code;
+                    bind(h.context, h, preview);
                     h.client.setLedPower(true);
                     h.client.setLedEffect(code, h.brightness);
                 }
@@ -666,6 +744,10 @@ public final class FusionDetailDialog {
                 if (!ensureOnline(h)) return;
                 FusionState s = h.client.getStateSnapshot();
                 int effect = s.ledMode != 0 ? s.ledMode : 0x03;
+                FusionState preview = h.state.copy();
+                preview.ledEnabled = true;
+                preview.ledMode = effect;
+                bind(h.context, h, preview);
                 h.client.setLedPower(true);
                 h.client.setLedEffect(effect, h.brightness);
             }
@@ -718,9 +800,17 @@ public final class FusionDetailDialog {
             @Override
             public void onClick(View v) {
                 if (!ensureOnline(h)) return;
-                if (h.state.timedOn) {
-                    h.client.setTimedShutdown(h.state.timedRepeat, false, 0);
+                FusionState preview = h.state.copy();
+                if (preview.timedOn) {
+                    preview.timedOn = false;
+                    preview.countdown = 0;
+                    bind(h.context, h, preview);
+                    h.client.setTimedShutdown(preview.timedRepeat, false, 0);
                 } else {
+                    preview.timedOn = true;
+                    preview.timedRepeat = h.timerRepeat;
+                    preview.countdown = h.selectedMinutes;
+                    bind(h.context, h, preview);
                     h.client.setTimedShutdown(h.timerRepeat, true, h.selectedMinutes);
                 }
             }
@@ -738,7 +828,12 @@ public final class FusionDetailDialog {
         connect.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (h.state.isConnected()) {
+                FusionState s = h.client.getStateSnapshot();
+                if (s.isConnected()) {
+                    FusionState preview = h.state.copy();
+                    preview.connState = FusionState.ConnState.DISCONNECTED;
+                    preview.hasTelemetry = false;
+                    bind(h.context, h, preview);
                     h.client.disconnectImmediately();
                 } else {
                     h.client.ensureConnected(h.context);
@@ -894,12 +989,46 @@ public final class FusionDetailDialog {
         }
 
         boolean active = connected && (oc || coolingOn);
-        h.heroGlowView.setBackground(FusionArtwork.createHeroGlowDrawable(active));
+        if (h.heroGlowActive == null || h.heroGlowActive != active) {
+            h.heroGlowView.setBackground(FusionArtwork.createHeroGlowDrawable(active));
+            h.heroGlowActive = active;
+        }
         h.heroImageView.setAlpha(connected ? (active ? 1.0f : 0.72f) : 0.52f);
 
-        h.toggleBadgeView.setBackground(FusionArtwork.createCardToggleBackground(oc));
-        h.toggleBadgeIcon.setImageDrawable(FusionArtwork.createGlyphDrawable(
-                oc ? FusionArtwork.GLYPH_SNOWFLAKE : FusionArtwork.GLYPH_POWER, 0xFFFFFFFF));
+        if (h.badgeActive == null || h.badgeActive != oc) {
+            boolean first = h.badgeActive == null;
+            final int to = oc ? COLOR_BLUE : 0x30FFFFFF;
+            if (first) {
+                h.toggleBadgeBg.setColor(to);
+            } else {
+                int from = h.badgeActive ? COLOR_BLUE : 0x30FFFFFF;
+                ValueAnimator colorAnim =
+                        ValueAnimator.ofObject(new ArgbEvaluator(), from, to);
+                colorAnim.setDuration(220L);
+                colorAnim.setInterpolator(new DecelerateInterpolator());
+                colorAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(ValueAnimator animation) {
+                        h.toggleBadgeBg.setColor((Integer) animation.getAnimatedValue());
+                    }
+                });
+                colorAnim.start();
+                h.toggleBadgeIcon.animate().cancel();
+                h.toggleBadgeIcon.setScaleX(0.65f);
+                h.toggleBadgeIcon.setScaleY(0.65f);
+                h.toggleBadgeIcon.setAlpha(0.2f);
+                h.toggleBadgeIcon.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .alpha(1f)
+                        .setDuration(260L)
+                        .setInterpolator(new OvershootInterpolator(1.8f))
+                        .start();
+            }
+            h.toggleBadgeIcon.setImageDrawable(FusionArtwork.createGlyphDrawable(
+                    oc ? FusionArtwork.GLYPH_SNOWFLAKE : FusionArtwork.GLYPH_POWER, 0xFFFFFFFF));
+            h.badgeActive = oc;
+        }
         if (!connected) {
             h.toggleTitleView.setText(s.isConnectingOrScanning() ? "正在连接 B8X..." : "连接散热器");
             h.toggleHintView.setText("BLE 直连");
@@ -1001,6 +1130,9 @@ public final class FusionDetailDialog {
 
     private static void styleChip(TextView view, boolean selected) {
         if (view == null) return;
+        Boolean tag = (Boolean) view.getTag();
+        if (tag != null && tag == selected) return;
+        view.setTag(selected);
         view.setBackground(roundRect(selected ? COLOR_BLUE : 0x24FFFFFF, 14f));
         view.setTextColor(selected ? 0xFFFFFFFF : 0xB8FFFFFF);
     }
@@ -1040,6 +1172,7 @@ public final class FusionDetailDialog {
 
     private static TextView createChip(Context ctx, String text) {
         TextView tv = new TextView(ctx);
+        addPressScale(tv);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tv.setTextColor(0xB8FFFFFF);
@@ -1056,6 +1189,25 @@ public final class FusionDetailDialog {
         float density = android.content.res.Resources.getSystem().getDisplayMetrics().density;
         d.setCornerRadius(radiusDp * density);
         return d;
+    }
+
+    private static void addPressScale(final View view) {
+        view.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    v.animate().cancel();
+                    v.animate().scaleX(0.97f).scaleY(0.97f)
+                            .setDuration(90L).setInterpolator(new DecelerateInterpolator()).start();
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    v.animate().cancel();
+                    v.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(180L).setInterpolator(new OvershootInterpolator(1.2f)).start();
+                }
+                return false;
+            }
+        });
     }
 
     private static int clamp(int value, int min, int max) {
@@ -1421,6 +1573,8 @@ public final class FusionDetailDialog {
         private final RectF rect = new RectF();
         private final Drawable icon;
         private int progress = 0;
+        private float renderProgress = 0f;
+        private ValueAnimator progressAnimator;
         private boolean interactive = true;
         private OnChangeListener listener;
 
@@ -1444,10 +1598,20 @@ public final class FusionDetailDialog {
 
         void setProgress(int pct) {
             int clamped = Math.max(0, Math.min(100, pct));
-            if (clamped != this.progress) {
-                this.progress = clamped;
-                invalidate();
-            }
+            if (clamped == this.progress) return;
+            this.progress = clamped;
+            if (progressAnimator != null) progressAnimator.cancel();
+            progressAnimator = ValueAnimator.ofFloat(renderProgress, clamped);
+            progressAnimator.setDuration(220L);
+            progressAnimator.setInterpolator(new DecelerateInterpolator());
+            progressAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator animation) {
+                    renderProgress = (Float) animation.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            progressAnimator.start();
         }
 
         @Override
@@ -1464,7 +1628,7 @@ public final class FusionDetailDialog {
             canvas.clipPath(clipPath);
 
             float minFill = h * 1.05f;
-            float fillW = Math.max(minFill, w * (progress / 100.0f));
+            float fillW = Math.max(minFill, w * (renderProgress / 100.0f));
             canvas.drawRect(0f, 0f, fillW, h, fillPaint);
 
             int iconSize = Math.round(h * 0.56f);
@@ -1487,6 +1651,8 @@ public final class FusionDetailDialog {
             }
             if (action == MotionEvent.ACTION_DOWN) {
                 getParent().requestDisallowInterceptTouchEvent(true);
+                if (progressAnimator != null) progressAnimator.cancel();
+                renderProgress = progress;
                 if (listener != null) listener.onDragStart();
                 updateFromTouch(event.getX());
                 return true;
@@ -1506,7 +1672,9 @@ public final class FusionDetailDialog {
             int w = Math.max(1, getWidth());
             int pct = Math.max(0, Math.min(100, Math.round((x / w) * 100.0f)));
             if (pct != progress) {
+                if (progressAnimator != null) progressAnimator.cancel();
                 progress = pct;
+                renderProgress = pct;
                 invalidate();
                 if (listener != null) listener.onProgressChanged(progress, true);
             }
@@ -1516,7 +1684,7 @@ public final class FusionDetailDialog {
     /**
      * HyperOS frosted segmented pill with optional subtitles and glyph icons.
      */
-    private static final class SegmentedPill extends LinearLayout {
+    private static final class SegmentedPill extends FrameLayout {
         interface OnSelectListener {
             void onSelected(int index);
         }
@@ -1531,7 +1699,10 @@ public final class FusionDetailDialog {
         private final boolean[] lastActive;
         private boolean stateInitialized = false;
         private final int cornerPx;
+        private final LinearLayout tabRow;
+        private final View indicator;
         private int selectedIndex = -1;
+        private boolean indicatorPositioned = false;
 
         SegmentedPill(Context ctx, ClassLoader hostCl, List<View> tracked,
                       String[] titles, String[] subtitles, int[] glyphIds,
@@ -1549,21 +1720,33 @@ public final class FusionDetailDialog {
             this.lastActive = new boolean[n];
             this.cornerPx = FusionArtwork.dp(ctx, 27);
 
-            setOrientation(HORIZONTAL);
             setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, FusionArtwork.dp(ctx, hasSub ? 64 : 62)));
-            int pad = FusionArtwork.dp(ctx, 4);
-            setPadding(pad, pad, pad, pad);
             applyPanelMaterial(hostCl, ctx, this, 2, 31f, 0x4615191F, tracked);
+
+            indicator = new View(ctx);
+            GradientDrawable indicatorBg = new GradientDrawable();
+            indicatorBg.setColor(0xE8ECEFF4);
+            indicatorBg.setCornerRadius(cornerPx);
+            indicator.setBackground(indicatorBg);
+            indicator.setAlpha(0f);
+            addView(indicator, new FrameLayout.LayoutParams(0, 0));
+
+            tabRow = new LinearLayout(ctx);
+            tabRow.setOrientation(LinearLayout.HORIZONTAL);
+            int pad = FusionArtwork.dp(ctx, 4);
+            tabRow.setPadding(pad, pad, pad, pad);
+            addView(tabRow, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             for (int i = 0; i < n; i++) {
                 final int idx = i;
                 LinearLayout tab = new LinearLayout(ctx);
-                tab.setOrientation(VERTICAL);
+                tab.setOrientation(LinearLayout.VERTICAL);
                 tab.setGravity(Gravity.CENTER);
                 tab.setLayoutParams(new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f));
-                setRoundOutline(tab, cornerPx);
+                tab.setBackgroundColor(Color.TRANSPARENT);
 
                 ImageView iv = new ImageView(ctx);
                 TextView tv = new TextView(ctx);
@@ -1572,7 +1755,7 @@ public final class FusionDetailDialog {
 
                 if (hasSub) {
                     LinearLayout topRow = new LinearLayout(ctx);
-                    topRow.setOrientation(HORIZONTAL);
+                    topRow.setOrientation(LinearLayout.HORIZONTAL);
                     topRow.setGravity(Gravity.CENTER);
                     int iconPx = FusionArtwork.dp(ctx, 16);
                     iv.setLayoutParams(new LinearLayout.LayoutParams(iconPx, iconPx));
@@ -1607,6 +1790,7 @@ public final class FusionDetailDialog {
                     tab.addView(tv);
                 }
 
+                addPressScale(tab);
                 tab.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -1617,38 +1801,28 @@ public final class FusionDetailDialog {
                 icons[i] = iv;
                 labels[i] = tv;
                 tabs[i] = tab;
-                addView(tab);
+                tabRow.addView(tab);
             }
             applyState();
         }
 
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            positionIndicator(false);
+        }
+
         void setSelectedIndex(int idx) {
-            if (this.selectedIndex != idx) {
-                this.selectedIndex = idx;
-                applyState();
-            }
+            if (this.selectedIndex == idx) return;
+            this.selectedIndex = idx;
+            applyState();
+            positionIndicator(true);
         }
 
         private void applyState() {
-            int materialStyle = getMaterialStyle(hostCl, getContext());
             for (int i = 0; i < tabs.length; i++) {
                 boolean active = (i == selectedIndex);
                 if (stateInitialized && lastActive[i] == active) continue;
-                LinearLayout tab = tabs[i];
-                if (active) {
-                    GradientDrawable selBg = new GradientDrawable();
-                    selBg.setColor(0xE8ECEFF4);
-                    selBg.setCornerRadius(cornerPx);
-                    tab.setBackground(selBg);
-                    if (hostCl != null && materialStyle != 1) {
-                        applyPanelMaterial(hostCl, getContext(), tab, 3, 27f, 0xE8ECEFF4, tracked);
-                    }
-                } else {
-                    if (stateInitialized && lastActive[i]) {
-                        clearMaterial(hostCl, tab);
-                    }
-                    tab.setBackgroundColor(Color.TRANSPARENT);
-                }
                 int iconColor = active ? COLOR_BLUE : 0xEBFFFFFF;
                 int textColor = active ? COLOR_BLUE : 0xB8FFFFFF;
                 icons[i].setImageDrawable(FusionArtwork.createGlyphDrawable(glyphs[i], iconColor));
@@ -1662,6 +1836,50 @@ public final class FusionDetailDialog {
                 lastActive[i] = active;
             }
             stateInitialized = true;
+        }
+
+        private void positionIndicator(boolean animate) {
+            if (selectedIndex < 0 || selectedIndex >= tabs.length) {
+                indicator.animate().cancel();
+                indicator.setAlpha(0f);
+                indicatorPositioned = false;
+                return;
+            }
+            LinearLayout tab = tabs[selectedIndex];
+            int w = tab.getWidth();
+            int h = tab.getHeight();
+            if (w <= 0 || h <= 0) {
+                indicatorPositioned = false;
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        positionIndicator(false);
+                    }
+                });
+                return;
+            }
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) indicator.getLayoutParams();
+            if (lp.width != w || lp.height != h || lp.topMargin != tab.getTop()) {
+                lp.width = w;
+                lp.height = h;
+                lp.topMargin = tab.getTop();
+                lp.leftMargin = 0;
+                indicator.setLayoutParams(lp);
+            }
+            float targetX = tab.getLeft();
+            indicator.setAlpha(1f);
+            if (!animate || !indicatorPositioned) {
+                indicator.animate().cancel();
+                indicator.setTranslationX(targetX);
+            } else {
+                indicator.animate().cancel();
+                indicator.animate()
+                        .translationX(targetX)
+                        .setDuration(220L)
+                        .setInterpolator(new DecelerateInterpolator(1.6f))
+                        .start();
+            }
+            indicatorPositioned = true;
         }
     }
 }
