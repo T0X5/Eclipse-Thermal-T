@@ -159,7 +159,11 @@ public final class FusionCenterHook {
                     public void run() {
                         Activity act = activeActivityRef != null ? activeActivityRef.get() : null;
                         if (act != null && !act.isFinishing() && !act.isDestroyed()) {
-                            FusionDetailDialog.updateIfShowing(act, state);
+                            try {
+                                FusionDetailDialog.updateIfShowing(act, state);
+                            } catch (Throwable t) {
+                                XposedBridge.log("[ThermalFusion] update dialog failed: " + t);
+                            }
                         }
                         boolean shouldShow = state != null
                                 && state.connState != FusionState.ConnState.DISCONNECTED;

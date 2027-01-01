@@ -70,6 +70,10 @@ object CoolerHistory {
 
     fun label(hours: Int): String = "近 $hours 小时"
 
+    fun labelMinutes(minutes: Int): String =
+        if (minutes >= 60 && minutes % 60 == 0) "近 ${minutes / 60} 小时"
+        else "近 $minutes 分钟"
+
     /** Decimates each continuous segment separately so real recording gaps stay visible. */
     fun decimateSegments(samples: List<CoolerSample>, maxPoints: Int): List<CoolerSample> {
         if (maxPoints < 2 || samples.size <= maxPoints) return samples

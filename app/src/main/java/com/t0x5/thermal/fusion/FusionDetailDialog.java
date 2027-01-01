@@ -97,6 +97,8 @@ public final class FusionDetailDialog {
         GradientDrawable toggleBadgeBg;
         Boolean badgeActive;
         Boolean heroGlowActive;
+        FusionState optimisticState;
+        long optimisticUntil;
 
         SegmentedPill modePill;
         View smartSubWrap;
@@ -294,7 +296,7 @@ public final class FusionDetailDialog {
                 FusionState preview = h.state.copy();
                 preview.freezeMode = next;
                 preview.runMode = next ? 2 : (preview.runMode == 2 ? 0 : preview.runMode);
-                bind(h.context, h, preview);
+                applyOptimistic(h, preview);
                 h.client.setFreeze(next);
             }
         });
@@ -321,14 +323,14 @@ public final class FusionDetailDialog {
                             preview.runMode = 0;
                             preview.freezeMode = false;
                             preview.smartPreset = preset;
-                            bind(h.context, h, preview);
+                            applyOptimistic(h, preview);
                             h.client.applySmart(preset);
                         } else if (index == 1) {
                             int preset = clamp(s.fixedPreset, 0, 2);
                             preview.runMode = 1;
                             preview.freezeMode = false;
                             preview.fixedPreset = preset;
-                            bind(h.context, h, preview);
+                            applyOptimistic(h, preview);
                             h.client.applyFixed(preset);
                         } else if (index == 2) {
                             int t = clamp(h.targetValue, 1, 20);
@@ -337,13 +339,13 @@ public final class FusionDetailDialog {
                             preview.freezeMode = false;
                             preview.targetTemp = t;
                             preview.windLevel = w;
-                            bind(h.context, h, preview);
+                            applyOptimistic(h, preview);
                             h.client.applyExpert(t, w);
                         } else {
                             boolean next = !(s.freezeMode || s.runMode == 2);
                             preview.freezeMode = next;
                             preview.runMode = next ? 2 : (preview.runMode == 2 ? 0 : preview.runMode);
-                            bind(h.context, h, preview);
+                            applyOptimistic(h, preview);
                             h.client.setFreeze(next);
                         }
                     }
@@ -369,7 +371,7 @@ public final class FusionDetailDialog {
                         preview.runMode = 0;
                         preview.freezeMode = false;
                         preview.smartPreset = index;
-                        bind(h.context, h, preview);
+                        applyOptimistic(h, preview);
                         h.client.applySmart(index);
                     }
                 });
@@ -396,7 +398,7 @@ public final class FusionDetailDialog {
                         preview.runMode = 1;
                         preview.freezeMode = false;
                         preview.fixedPreset = index;
-                        bind(h.context, h, preview);
+                        applyOptimistic(h, preview);
                         h.client.applyFixed(index);
                     }
                 });
@@ -467,7 +469,7 @@ public final class FusionDetailDialog {
                     preview.freezeMode = false;
                     preview.targetTemp = h.targetValue;
                     preview.windLevel = h.windValue;
-                    bind(h.context, h, preview);
+                    applyOptimistic(h, preview);
                     h.client.applyExpert(h.targetValue, h.windValue);
                 }
             }
@@ -530,7 +532,7 @@ public final class FusionDetailDialog {
                     preview.freezeMode = false;
                     preview.targetTemp = h.targetValue;
                     preview.windLevel = h.windValue;
-                    bind(h.context, h, preview);
+                    applyOptimistic(h, preview);
                     h.client.applyExpert(h.targetValue, h.windValue);
                 }
             }
@@ -578,7 +580,7 @@ public final class FusionDetailDialog {
                 FusionState preview = h.state.copy();
                 preview.freezeMode = next;
                 preview.runMode = next ? 2 : (preview.runMode == 2 ? 0 : preview.runMode);
-                bind(h.context, h, preview);
+                applyOptimistic(h, preview);
                 h.client.setFreeze(next);
             }
         });
@@ -604,18 +606,18 @@ public final class FusionDetailDialog {
                         if (index == 0) {
                             preview.ledEnabled = true;
                             preview.ledMode = 0x03;
-                            bind(h.context, h, preview);
+                            applyOptimistic(h, preview);
                             h.client.setLedPower(true);
                             h.client.setLedEffect(0x03, h.brightness);
                         } else if (index == 1) {
                             preview.ledEnabled = true;
                             preview.ledMode = 0x0B;
-                            bind(h.context, h, preview);
+                            applyOptimistic(h, preview);
                             h.client.setLedPower(true);
                             h.client.setLedEffect(0x0B, h.brightness);
                         } else {
                             preview.ledEnabled = false;
-                            bind(h.context, h, preview);
+                            applyOptimistic(h, preview);
                             h.client.setLedPower(false);
                         }
                     }
@@ -680,7 +682,7 @@ public final class FusionDetailDialog {
                     FusionState preview = h.state.copy();
                     preview.ledEnabled = true;
                     preview.ledMode = code;
-                    bind(h.context, h, preview);
+                    applyOptimistic(h, preview);
                     h.client.setLedPower(true);
                     h.client.setLedEffect(code, h.brightness);
                 }
@@ -747,7 +749,7 @@ public final class FusionDetailDialog {
                 FusionState preview = h.state.copy();
                 preview.ledEnabled = true;
                 preview.ledMode = effect;
-                bind(h.context, h, preview);
+                applyOptimistic(h, preview);
                 h.client.setLedPower(true);
                 h.client.setLedEffect(effect, h.brightness);
             }
@@ -804,13 +806,13 @@ public final class FusionDetailDialog {
                 if (preview.timedOn) {
                     preview.timedOn = false;
                     preview.countdown = 0;
-                    bind(h.context, h, preview);
+                    applyOptimistic(h, preview);
                     h.client.setTimedShutdown(preview.timedRepeat, false, 0);
                 } else {
                     preview.timedOn = true;
                     preview.timedRepeat = h.timerRepeat;
                     preview.countdown = h.selectedMinutes;
-                    bind(h.context, h, preview);
+                    applyOptimistic(h, preview);
                     h.client.setTimedShutdown(h.timerRepeat, true, h.selectedMinutes);
                 }
             }
@@ -833,7 +835,7 @@ public final class FusionDetailDialog {
                     FusionState preview = h.state.copy();
                     preview.connState = FusionState.ConnState.DISCONNECTED;
                     preview.hasTelemetry = false;
-                    bind(h.context, h, preview);
+                    applyOptimistic(h, preview);
                     h.client.disconnectImmediately();
                 } else {
                     h.client.ensureConnected(h.context);
@@ -885,16 +887,71 @@ public final class FusionDetailDialog {
         overlay.requestFocus();
 
         client.setDialogVisible(true, context);
-        bind(context, h, client.getStateSnapshot());
+        safeBind(h, client.getStateSnapshot());
         refreshTimerChips(h);
         invokeViewTreeFade(true);
         playShowAnimation(hostCl, cardShell);
     }
 
     public static void updateIfShowing(Context context, FusionState state) {
-        if (isShowing() && activeHolder != null && state != null) {
-            bind(activeHolder.context, activeHolder, state);
+        if (!isShowing() || activeHolder == null || state == null) return;
+        Holder h = activeHolder;
+        FusionState viewState = state;
+        if (h.optimisticState != null) {
+            if (SystemClock.uptimeMillis() >= h.optimisticUntil
+                    || optimisticSettled(h.optimisticState, state)) {
+                h.optimisticState = null;
+            } else {
+                viewState = mergeOptimistic(state, h.optimisticState);
+            }
         }
+        safeBind(h, viewState);
+    }
+
+    private static void applyOptimistic(Holder h, FusionState preview) {
+        h.optimisticState = preview.copy();
+        h.optimisticUntil = SystemClock.uptimeMillis() + 2000L;
+        safeBind(h, preview);
+    }
+
+    private static void safeBind(Holder h, FusionState state) {
+        try {
+            bind(h.context, h, state);
+        } catch (Throwable t) {
+            Log.w(TAG, "bind failed: " + t);
+        }
+    }
+
+    private static boolean optimisticSettled(FusionState opt, FusionState incoming) {
+        return opt.connState == incoming.connState
+                && opt.freezeMode == incoming.freezeMode
+                && opt.runMode == incoming.runMode
+                && opt.smartPreset == incoming.smartPreset
+                && opt.fixedPreset == incoming.fixedPreset
+                && opt.ledEnabled == incoming.ledEnabled
+                && opt.ledMode == incoming.ledMode
+                && opt.timedOn == incoming.timedOn
+                && opt.timedRepeat == incoming.timedRepeat
+                && opt.countdown == incoming.countdown
+                && opt.targetTemp == incoming.targetTemp
+                && opt.windLevel == incoming.windLevel;
+    }
+
+    private static FusionState mergeOptimistic(FusionState incoming, FusionState opt) {
+        FusionState merged = incoming.copy();
+        merged.connState = opt.connState;
+        merged.freezeMode = opt.freezeMode;
+        merged.runMode = opt.runMode;
+        merged.smartPreset = opt.smartPreset;
+        merged.fixedPreset = opt.fixedPreset;
+        merged.ledEnabled = opt.ledEnabled;
+        merged.ledMode = opt.ledMode;
+        merged.timedOn = opt.timedOn;
+        merged.timedRepeat = opt.timedRepeat;
+        merged.countdown = opt.countdown;
+        merged.targetTemp = opt.targetTemp;
+        merged.windLevel = opt.windLevel;
+        return merged;
     }
 
     public static void dismissAnimated() {
@@ -1850,12 +1907,6 @@ public final class FusionDetailDialog {
             int h = tab.getHeight();
             if (w <= 0 || h <= 0) {
                 indicatorPositioned = false;
-                post(new Runnable() {
-                    @Override
-                    public void run() {
-                        positionIndicator(false);
-                    }
-                });
                 return;
             }
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) indicator.getLayoutParams();

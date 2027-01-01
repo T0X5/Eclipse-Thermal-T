@@ -875,10 +875,10 @@ private fun CoolerTimerCard(state: CoolerState) {
 @Composable
 private fun CoolerTemperatureCard(state: CoolerState) {
     val c = MaterialTheme.colorScheme
-    var windowHours by remember { mutableIntStateOf(2) }
+    var windowMinutes by remember { mutableIntStateOf(15) }
     var visible by remember { mutableStateOf(listOf(true, true, true)) }
     val now = System.currentTimeMillis()
-    val windowMs = windowHours * 60L * 60L * 1000L
+    val windowMs = windowMinutes * 60L * 1000L
     val windowData = CoolerHistory.window(state.temperatureHistory, now, windowMs)
     val chartSamples = CoolerHistory.decimateSegments(windowData, 160)
     val series =
@@ -915,7 +915,7 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                         color = c.onSurface,
                     )
                     Text(
-                        "冷面 / CPU / 电池 · ${CoolerHistory.label(windowHours)}",
+                        "冷面 / CPU / 电池 · ${CoolerHistory.labelMinutes(windowMinutes)}",
                         fontSize = 12.sp,
                         color = c.onSurfaceVariant,
                     )
@@ -927,12 +927,12 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(2, 10, 24).forEach { hours ->
+                listOf(15, 600, 1440).forEach { minutes ->
                     CoolerPresetButton(
-                        name = CoolerHistory.label(hours),
-                        selected = windowHours == hours,
+                        name = CoolerHistory.labelMinutes(minutes),
+                        selected = windowMinutes == minutes,
                         enabled = true,
-                    ) { windowHours = hours }
+                    ) { windowMinutes = minutes }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -988,7 +988,7 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                             labelPaint,
                         )
                     }
-                    val timePattern = if (windowHours >= 24) "MM-dd HH:mm" else "HH:mm"
+                    val timePattern = if (windowMinutes >= 1440) "MM-dd HH:mm" else "HH:mm"
                     val timeFmt = java.text.SimpleDateFormat(timePattern, java.util.Locale.getDefault())
                     val xTicks = listOf(now - windowMs, now - windowMs / 2, now)
                     xTicks.forEachIndexed { index, tickMs ->
