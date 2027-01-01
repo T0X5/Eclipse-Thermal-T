@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
@@ -150,7 +151,7 @@ internal class CoolerBle(private val context: Context) {
                     try {
                         if (Build.VERSION.SDK_INT >= 33) {
                             g.writeDescriptor(cccd, byteArrayOf(0x01, 0x00)) ==
-                                BluetoothGatt.GATT_SUCCESS
+                                BluetoothStatusCodes.SUCCESS
                         } else {
                             cccd.value = byteArrayOf(0x01, 0x00)
                             g.writeDescriptor(cccd)
@@ -376,7 +377,7 @@ internal class CoolerBle(private val context: Context) {
                         ch,
                         frame,
                         BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
-                    ) == BluetoothGatt.GATT_SUCCESS
+                    ) == BluetoothStatusCodes.SUCCESS
                 } else {
                     ch.value = frame
                     g.writeCharacteristic(ch)
