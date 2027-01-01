@@ -391,13 +391,23 @@ internal fun BatteryReading(temp: IntState) {
     val n = temp.intValue
     val value = if (n == -999) "—" else (n / 10f).toString()
     if (LocalMi.current)
-        top.yukonga.miuix.kmp.basic.Text(
-            "$value°C",
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 38.sp,
-            lineHeight = 46.sp,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            top.yukonga.miuix.kmp.basic.Text(
+                value,
+                Modifier.alignByBaseline(),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 40.sp,
+                lineHeight = 46.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            top.yukonga.miuix.kmp.basic.Text(
+                "°C",
+                Modifier.alignByBaseline().padding(start = 1.dp),
+                fontWeight = FontWeight.Medium,
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .58f),
+            )
+        }
     else Text("$value°", fontSize = 56.sp, fontWeight = FontWeight.Bold, letterSpacing = (-3).sp)
 }
 

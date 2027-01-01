@@ -20,6 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -502,9 +504,17 @@ private fun BatteryWater(
                     endY = h,
                 ),
         )
+        val crestLine = wave(1.65f, -1f, amp * .55f, .82f, false)
         drawPath(
-            wave(1.65f, -1f, amp * .55f, .82f, false),
-            color = color.copy(alpha = if (charging) .78f else if (dark) .46f else .34f),
+            crestLine,
+            color = Color.White.copy(alpha = if (dark) .20f else .40f),
+            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
+        )
+        drawPath(
+            crestLine,
+            color =
+                (if (dark) lerp(color, Color.White, .35f) else lerp(color, Color.Black, .16f))
+                    .copy(alpha = if (charging) .78f else if (dark) .50f else .46f),
             style = Stroke(width = 1.2.dp.toPx()),
         )
         if (charging) {
@@ -570,6 +580,7 @@ private fun BatteryStatusPill(
     color: Color,
     dark: Boolean,
     charging: Boolean,
+    fraction: Float,
     modifier: Modifier = Modifier,
 ) {
     val pulse =
@@ -596,32 +607,80 @@ private fun BatteryStatusPill(
                 }
             }
             .clip(CircleShape)
-            .background(color.copy(alpha = if (dark) .18f else .14f))
+            .background(color.copy(alpha = if (dark) .20f else .14f))
+            .border(1.dp, color.copy(alpha = if (dark) .32f else .24f), CircleShape)
             .padding(horizontal = 9.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (charging) BoltGlyph(color, Modifier.size(11.dp))
+        BatteryGlyph(color, charging, fraction, Modifier.size(width = 17.dp, height = 10.dp))
         MiText(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = color)
     }
 }
 
 @Composable
-private fun BoltGlyph(color: Color, modifier: Modifier = Modifier) {
+private fun BatteryGlyph(
+    color: Color,
+    charging: Boolean,
+    fraction: Float,
+    modifier: Modifier = Modifier,
+) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val bolt =
-            Path().apply {
-                moveTo(w * .60f, h * .04f)
-                lineTo(w * .16f, h * .56f)
-                lineTo(w * .46f, h * .56f)
-                lineTo(w * .36f, h * .96f)
-                lineTo(w * .86f, h * .42f)
-                lineTo(w * .54f, h * .42f)
-                close()
-            }
-        drawPath(bolt, color)
+        val stroke = 1.1.dp.toPx()
+        val bodyW = w * .84f
+        val bodyTop = h * .12f
+        val bodyH = h * .76f
+        val cr = bodyH * .30f
+        val outline = color.copy(alpha = .78f)
+        drawRoundRect(
+            color = outline,
+            topLeft = Offset(0f, bodyTop),
+            size = Size(bodyW, bodyH),
+            cornerRadius = CornerRadius(cr, cr),
+            style = Stroke(stroke),
+        )
+        drawRoundRect(
+            color = outline,
+            topLeft = Offset(bodyW + stroke * .7f, h * .34f),
+            size = Size(w * .09f, h * .32f),
+            cornerRadius = CornerRadius(stroke, stroke),
+        )
+        val inset = stroke * 1.7f
+        val innerH = (bodyH - inset * 2f).coerceAtLeast(0f)
+        val innerW = (bodyW - inset * 2f).coerceAtLeast(0f)
+        val fillW = innerW * fraction.coerceIn(0f, 1f)
+        if (fillW > 0f) {
+            drawRoundRect(
+                brush =
+                    Brush.verticalGradient(
+                        listOf(lerp(color, Color.White, .30f), color),
+                        startY = bodyTop + inset,
+                        endY = bodyTop + bodyH - inset,
+                    ),
+                topLeft = Offset(inset, bodyTop + inset),
+                size = Size(fillW, innerH),
+                cornerRadius = CornerRadius(cr * .55f, cr * .55f),
+            )
+        }
+        if (charging) {
+            val cx = bodyW * .5f
+            val cy = h * .5f
+            val bh = bodyH * .62f
+            val bw = bodyW * .34f
+            val bolt =
+                Path().apply {
+                    moveTo(cx + bw * .10f, cy - bh * .50f)
+                    lineTo(cx - bw * .42f, cy + bh * .06f)
+                    lineTo(cx - bw * .04f, cy + bh * .06f)
+                    lineTo(cx - bw * .14f, cy + bh * .50f)
+                    lineTo(cx + bw * .42f, cy - bh * .08f)
+                    lineTo(cx + bw * .04f, cy - bh * .08f)
+                    close()
+                }
+            drawPath(bolt, Color.White.copy(alpha = .95f))
+        }
     }
 }
 
@@ -698,6 +757,15 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                     tilt,
                     Modifier.matchParentSize(),
                 )
+                Canvas(Modifier.matchParentSize()) {
+                    drawRect(
+                        brush =
+                            Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = if (dark) .06f else .20f),
+                                .55f to Color.Transparent,
+                            )
+                    )
+                }
                 Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
                     MiIcon(
                         remember {
@@ -710,25 +778,39 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                             translationX = -t.x * 14.dp.toPx()
                             translationY = t.y * 12.dp.toPx()
                         },
-                        tint = waveColor.copy(alpha = .19f),
+                        tint = waveColor.copy(alpha = .16f),
                     )
                 }
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        Box(Modifier.size(8.dp).background(tone, CircleShape))
-                        MiText(
-                            status,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = tone,
-                        )
+                        Row(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(tone.copy(alpha = if (dark) .16f else .11f))
+                                .border(
+                                    1.dp,
+                                    tone.copy(alpha = if (dark) .30f else .22f),
+                                    CircleShape,
+                                )
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(Modifier.size(6.dp).background(tone, CircleShape))
+                            MiText(
+                                status,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = tone,
+                            )
+                        }
                         Spacer(Modifier.weight(1f))
                         BatteryStatusPill(
                             text =
@@ -741,6 +823,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                             color = waveColor,
                             dark = dark,
                             charging = chargingActive,
+                            fraction = if (pct < 0) 0f else pct.coerceIn(0, 100) / 100f,
                         )
                     }
                     Row(
@@ -748,7 +831,7 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         BatteryReading(temp)
-                        MiText("电池温度", fontSize = 14.sp, color = c.onSurfaceVariantSummary)
+                        MiText("电池温度", fontSize = 13.sp, color = c.onSurfaceVariantSummary)
                     }
                     if (vm.conflict || !vm.linked) {
                         MiText(
@@ -759,20 +842,53 @@ internal fun MiHome(vm: Dashboard, temp: IntState, level: IntState, charging: St
                     } else {
                         val modeAccent =
                             HomeStyles.modeAccent(vm.mode, dark)?.let { Color(it) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            MiText("当前模式   ", fontSize = 14.sp, color = c.onSurface)
-                            MiText(
-                                modeNames[vm.mode] ?: "未识别",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = modeAccent ?: c.onSurface,
-                            )
-                            val tail = (if (vm.edited) " · 已编辑" else "") + vm.cooldownText
+                        val chipColor = modeAccent ?: c.onSurfaceVariantSummary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MiText("当前模式", fontSize = 13.sp, color = c.onSurfaceVariantSummary)
+                            Row(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(chipColor.copy(alpha = if (dark) .18f else .13f))
+                                    .border(
+                                        1.dp,
+                                        chipColor.copy(alpha = if (dark) .38f else .26f),
+                                        CircleShape,
+                                    )
+                                    .padding(horizontal = 9.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(Modifier.size(6.dp).background(chipColor, CircleShape))
+                                MiText(
+                                    modeNames[vm.mode] ?: "未识别",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = chipColor,
+                                )
+                            }
+                            val tail =
+                                listOf(
+                                        if (vm.edited) "已编辑" else "",
+                                        vm.cooldownText.removePrefix(" · ").trim(),
+                                    )
+                                    .filter { it.isNotEmpty() }
+                                    .joinToString(" · ")
                             if (tail.isNotEmpty())
-                                MiText(tail, fontSize = 14.sp, color = c.onSurface)
+                                MiText(tail, fontSize = 13.sp, color = c.onSurfaceVariantSummary)
                         }
                     }
                 }
+                Box(
+                    Modifier.matchParentSize()
+                        .border(
+                            1.dp,
+                            waveColor.copy(alpha = if (dark) .30f else .24f),
+                            RoundedCornerShape(MiCorners.hero),
+                        )
+                )
             }
         }
         TemplateUpdateButton(vm)
