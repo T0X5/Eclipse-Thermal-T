@@ -20,6 +20,7 @@ internal data class CoolerState(
     val rssi: Int = 0,
     val devices: List<CoolerDevice> = emptyList(),
     val status: CoolerStatus? = null,
+    val temperatureHistory: List<Float> = emptyList(),
     val error: String? = null,
     val live: Boolean = false,
 ) {
@@ -93,6 +94,7 @@ internal object CoolerRepository {
                             connecting = false,
                             connected = true,
                             error = null,
+                            temperatureHistory = emptyList(),
                         )
                     b.write(CoolerProtocol.handshake())
                     b.write(CoolerProtocol.queryLed())
@@ -114,11 +116,14 @@ internal object CoolerRepository {
                 override fun onNotify(bytes: ByteArray) {
                     val status = CoolerProtocol.parseStatus(bytes) ?: return
                     cancelDismiss()
+                    val history =
+                        (_state.value.temperatureHistory + status.coldTempC).takeLast(120)
                     _state.value =
                         _state.value.copy(
                             connected = true,
                             connecting = false,
                             status = status,
+                            temperatureHistory = history,
                         )
                 }
 
@@ -199,13 +204,79 @@ internal object CoolerRepository {
         ble?.write(frame)
     }
 
-    fun applySmart(index: Int) = send(CoolerProtocol.smartPreset(index))
+    private fun updateStatus(transform: (CoolerStatus) -> CoolerStatus) {
+        val status = _state.value.status ?: return
+        _state.value = _state.value.copy(status = transform(status))
+    }
 
-    fun applyFixed(index: Int) = send(CoolerProtocol.fixedPreset(index))
+    fun applySmart(index: Int) {
+        val i = index.coerceIn(0, CoolerProtocol.smartPresets.lastIndex)
+        val p = CoolerProtocol.smartPresets[i]
+        updateStatus {
+            it.copy(
+                runMode = 0,
+                targetTemp = p.targetTemp,
+                coldLevel = p.coldOverclock,
+                windLevel = p.windOverclock,
+            )
+        }
+        send(CoolerProtocol.smartPreset(i))
+    }
 
-    fun applyExpert(target: Int, windMax: Int) = send(CoolerProtocol.expert(target, windMax))
+    fun applyFixed(index: Int) {
+        val i = index.coerceIn(0, CoolerProtocol.fixedPresets.lastIndex)
+        val p = CoolerProtocol.fixedPresets[i]
+        updateStatus {
+            it.copy(
+                runMode = 1,
+                coldLevel = p.cold,
+                windLevel = p.wind,
+            )
+        }
+        send(CoolerProtocol.fixedPreset(i))
+    }
 
-    fun setFreeze(on: Boolean) = send(CoolerProtocol.freeze(on))
+    fun applyExpert(target: Int, windMax: Int) {
+        val t = target.coerceIn(1, 20)
+        val w = windMax.coerceIn(4000, 5500)
+        updateStatus {
+            it.copy(runMode = 3, targetTemp = t, windLevel = w, coldLevel = 175)
+        }
+        send(CoolerProtocol.expert(t, w))
+    }
+
+    fun setFreeze(on: Boolean) {
+        updateStatus { st ->
+            val flags =
+                if (on) st.flags or 0x80 else st.flags and 0x7F
+            st.copy(flags = flags)
+        }
+        send(CoolerProtocol.freeze(on))
+    }
+
+    fun setLedPower(on: Boolean) {
+        updateStatus { it.copy(lightOn = on) }
+        send(CoolerProtocol.ledPower(on))
+        if (on) send(CoolerProtocol.queryLed())
+    }
+
+    fun setLedEffect(effect: Int, brightness: Int) {
+        updateStatus { it.copy(ledType = effect) }
+        for (frame in CoolerProtocol.ledConfig(effect, brightness)) send(frame)
+        send(CoolerProtocol.queryLed())
+    }
+
+    fun setTimedShutdown(repeat: Boolean, enable: Boolean, minutes: Int) {
+        updateStatus { st ->
+            var flags = st.flags and 0x0C.inv()
+            if (enable) {
+                flags = flags or 0x04
+                if (repeat) flags = flags or 0x08
+            }
+            st.copy(flags = flags, countdown = if (enable) minutes.coerceIn(0, 1439) else 0)
+        }
+        send(CoolerProtocol.timedShutdown(repeat, enable, minutes))
+    }
 
     fun cycleMode() {
         when (_state.value.status?.runMode) {

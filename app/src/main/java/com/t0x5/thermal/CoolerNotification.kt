@@ -103,8 +103,6 @@ internal object CoolerNotification {
         }
         if (Build.VERSION.SDK_INT >= 36 && state.connected && status != null) {
             try {
-                val progress =
-                    (status.fanRpm.coerceIn(1, 6000) * 100 / 6000).coerceIn(1, 100)
                 val color =
                     when {
                         status.freezeOn -> 0xFFFF3B30.toInt()
@@ -114,7 +112,7 @@ internal object CoolerNotification {
                     }
                 val style =
                     Notification.ProgressStyle()
-                        .setProgress(progress)
+                        .setProgressIndeterminate(true)
                         .addProgressSegment(
                             Notification.ProgressStyle.Segment(100).setColor(color)
                         )

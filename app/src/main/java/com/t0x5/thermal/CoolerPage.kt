@@ -18,7 +18,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -222,6 +224,9 @@ internal fun CoolerPage(back: () -> Unit) {
             onDisconnect = { CoolerRepository.disconnect() },
         )
         CoolerModeCard(state)
+        CoolerLedCard(state)
+        CoolerTimerCard(state)
+        CoolerTemperatureCard(state)
         CoolerLiveCard(
             state = state,
             onChange = { on ->
@@ -476,6 +481,8 @@ private fun CoolerModeCard(state: CoolerState) {
     val connected = state.connected && status != null
     val freeze = status?.freezeOn == true
     val mode = status?.runMode
+    val smartIndex = status?.let { CoolerProtocol.smartPresetIndex(it) }
+    val fixedIndex = status?.let { CoolerProtocol.fixedPresetIndex(it) }
     var target by remember { mutableFloatStateOf(10f) }
     var wind by remember { mutableFloatStateOf(5000f) }
     LaunchedEffect(status?.targetTemp, status?.windLevel, mode) {
@@ -541,7 +548,7 @@ private fun CoolerModeCard(state: CoolerState) {
                         CoolerProtocol.smartPresets.forEachIndexed { index, preset ->
                             CoolerPresetButton(
                                 name = preset.name,
-                                selected = status?.targetTemp == preset.targetTemp,
+                                selected = smartIndex == index,
                                 enabled = connected,
                                 modifier = Modifier.weight(1f),
                             ) { CoolerRepository.applySmart(index) }
@@ -553,7 +560,7 @@ private fun CoolerModeCard(state: CoolerState) {
                         CoolerProtocol.fixedPresets.forEachIndexed { index, preset ->
                             CoolerPresetButton(
                                 name = preset.name,
-                                selected = status?.coldLevel == preset.cold,
+                                selected = fixedIndex == index,
                                 enabled = connected,
                                 modifier = Modifier.weight(1f),
                             ) { CoolerRepository.applyFixed(index) }
@@ -673,6 +680,264 @@ private fun CoolerLiveCard(state: CoolerState, onChange: (Boolean) -> Unit) {
                 )
             }
             Switch(checked = state.live, onCheckedChange = onChange)
+        }
+    }
+}
+
+@Composable
+private fun CoolerLedCard(state: CoolerState) {
+    val c = MaterialTheme.colorScheme
+    val status = state.status
+    val connected = state.connected && status != null
+    val runMode = status?.runMode ?: 0
+    val effects = remember(runMode) { CoolerProtocol.ledEffects(runMode) }
+    var brightness by remember { mutableFloatStateOf(100f) }
+    val currentEffect = status?.ledType ?: 0
+    Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "灯光",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (status?.lightOn == true) "已开启" else "已关闭",
+                    fontSize = 12.sp,
+                    color = c.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = status?.lightOn == true,
+                    onCheckedChange = { CoolerRepository.setLedPower(it) },
+                    enabled = connected,
+                )
+            }
+            if (!connected) {
+                Text("连接散热器后调节灯光", fontSize = 13.sp, color = c.onSurfaceVariant)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    effects.forEach { effect ->
+                        CoolerPresetButton(
+                            name = effect.name,
+                            selected = currentEffect == effect.code,
+                            enabled = true,
+                        ) {
+                            CoolerRepository.setLedEffect(effect.code, brightness.toInt())
+                        }
+                    }
+                }
+                Text("亮度 ${brightness.toInt()}%", fontSize = 12.sp, color = c.onSurfaceVariant)
+                Slider(
+                    value = brightness,
+                    onValueChange = { brightness = it },
+                    valueRange = 20f..100f,
+                    steps = 7,
+                    onValueChangeFinished = {
+                        if (currentEffect != 0 && status?.lightOn == true) {
+                            CoolerRepository.setLedEffect(currentEffect, brightness.toInt())
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoolerTimerCard(state: CoolerState) {
+    val c = MaterialTheme.colorScheme
+    val status = state.status
+    val connected = state.connected && status != null
+    val timedOn = status?.timedOn == true
+    var minutes by remember { mutableIntStateOf(60) }
+    var repeat by remember { mutableStateOf(false) }
+    Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "定时关机",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (timedOn) {
+                    Text(
+                        "剩余 ${status?.countdown ?: 0} 分钟",
+                        fontSize = 12.sp,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+            }
+            if (!connected) {
+                Text("连接散热器后设置定时关机", fontSize = 13.sp, color = c.onSurfaceVariant)
+            } else if (timedOn) {
+                Text(
+                    if (status?.timedRepeat == true) "重复模式" else "仅本次",
+                    fontSize = 12.sp,
+                    color = c.onSurfaceVariant,
+                )
+                Button(
+                    onClick = {
+                        CoolerRepository.setTimedShutdown(
+                            repeat = status?.timedRepeat == true,
+                            enable = false,
+                            minutes = 0,
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("关闭定时关机")
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(15, 30, 60, 90, 120).forEach { m ->
+                        CoolerPresetButton(
+                            name = "${m}分",
+                            selected = minutes == m,
+                            enabled = true,
+                        ) {
+                            minutes = m
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CoolerModeTab(
+                        "仅本次",
+                        selected = !repeat,
+                        enabled = true,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        repeat = false
+                    }
+                    CoolerModeTab(
+                        "重复",
+                        selected = repeat,
+                        enabled = true,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        repeat = true
+                    }
+                }
+                Button(
+                    onClick = { CoolerRepository.setTimedShutdown(repeat, true, minutes) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("开启定时关机（${minutes} 分钟）")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoolerTemperatureCard(state: CoolerState) {
+    val c = MaterialTheme.colorScheme
+    val data = state.temperatureHistory
+    Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "温度曲线",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.onSurface,
+                    )
+                    Text(
+                        if (data.size > 1) "冷面温度 · 近 2 分钟" else "等待温度数据…",
+                        fontSize = 12.sp,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+                data.lastOrNull()?.let {
+                    Text(
+                        String.format(java.util.Locale.US, "%.1f°C", it),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.onSurface,
+                    )
+                }
+            }
+            if (data.size > 1) {
+                val minV = data.minOrNull() ?: 0f
+                val maxV = data.maxOrNull() ?: 0f
+                val lo = minV - 1f
+                val hi = maxV + 1f
+                Canvas(Modifier.fillMaxWidth().height(120.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val span = (hi - lo).coerceAtLeast(0.1f)
+                    fun x(i: Int) = w * i / (data.size - 1).coerceAtLeast(1)
+                    fun y(v: Float) = h - h * ((v - lo) / span).coerceIn(0f, 1f)
+                    for (k in 0..2) {
+                        val gy = h * k / 2f
+                        drawLine(
+                            c.onSurfaceVariant.copy(alpha = .12f),
+                            Offset(0f, gy),
+                            Offset(w, gy),
+                            1.dp.toPx(),
+                        )
+                    }
+                    val line =
+                        Path().apply {
+                            moveTo(x(0), y(data[0]))
+                            for (i in 1 until data.size) lineTo(x(i), y(data[i]))
+                        }
+                    val fill =
+                        Path().apply {
+                            moveTo(x(0), h)
+                            lineTo(x(0), y(data[0]))
+                            for (i in 1 until data.size) lineTo(x(i), y(data[i]))
+                            lineTo(x(data.lastIndex), h)
+                            close()
+                        }
+                    drawPath(
+                        fill,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFF38BDF8).copy(alpha = .26f),
+                                Color.Transparent,
+                            ),
+                            startY = 0f,
+                            endY = h,
+                        ),
+                    )
+                    drawPath(
+                        line,
+                        Color(0xFF38BDF8),
+                        style =
+                            Stroke(
+                                width = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                    )
+                    drawCircle(
+                        Color(0xFF38BDF8),
+                        3.dp.toPx(),
+                        Offset(x(data.lastIndex), y(data.last())),
+                    )
+                }
+            }
         }
     }
 }
