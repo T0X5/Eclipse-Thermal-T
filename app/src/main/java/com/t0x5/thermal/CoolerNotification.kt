@@ -1,5 +1,6 @@
 package com.t0x5.thermal
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -34,6 +35,7 @@ internal object CoolerNotification {
         nm.createNotificationChannel(channel)
     }
 
+    @SuppressLint("NewApi")
     fun build(context: Context, state: CoolerState): Notification {
         ensureChannel(context)
         val status = state.status
