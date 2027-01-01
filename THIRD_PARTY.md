@@ -2,6 +2,8 @@
 
 - 项目基于 [Asphyxia-QAQ/Eclipse-Thermal](https://github.com/Asphyxia-QAQ/Eclipse-Thermal) 与直接上游 [Asphyxia-QAQ/Eclipse-Thermal-Android](https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android)（v1.2.12）修改，保留 [GPL v3](LICENSE)。Kotlin / Compose 独立应用由原作者重写配置读写、状态管理及交互；本仓库（[T0X5/Eclipse-Thermal-T](https://github.com/T0X5/Eclipse-Thermal-T)）在其基础上独立二开维护。
 - [MIUIX](https://github.com/compose-miuix-ui/miuix)、AndroidX、Jetpack Compose、Kotlin、kotlinx.coroutines、Gradle Wrapper：[Apache License 2.0](licenses/Apache-2.0.txt)。另见 [Gradle NOTICE](licenses/Gradle-NOTICE.txt)。
+- Xposed API 82（`app/libs/xposed-api-82.jar`，仅编译期使用，不随 APK 打包）：[Apache License 2.0](licenses/Apache-2.0.txt)。
+- 融合设备中心卡片 Hook、图标与弹窗代码移植并适配自 [Rainpomelo/b9x-fusion](https://github.com/Rainpomelo/b9x-fusion)：[MIT + No Capture License (MITNC-1.1)](licenses/MITNC-1.1.txt)（Source-Available，非 OSI 开源）。本应用仅取其融合中心接入与视觉绘制部分，BLE/协议改为复用本应用自己的 B8X 实现。
 - 悬浮导航参考 KernelSU Manager 的 FloatingBottomBar 和 DampedDragAnimation，参见 README。
 
 ## Rust 目标依赖

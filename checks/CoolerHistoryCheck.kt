@@ -1,0 +1,37 @@
+import com.t0x5.thermal.CoolerHistory
+import com.t0x5.thermal.CoolerSample
+
+private fun assertEq(name: String, actual: Any?, expected: Any?) {
+    if (actual != expected) error("$name: expected=$expected actual=$actual")
+}
+
+fun main() {
+    val hour = 60L * 60 * 1000
+    val now = 1_800_000_000_000L
+    val samples =
+        listOf(
+            CoolerSample(now - 25 * hour, 20f),
+            CoolerSample(now - 23 * hour, 15f),
+            CoolerSample(now - 9 * hour, 10f),
+            CoolerSample(now - 1 * hour, 5f),
+            CoolerSample(now - 5_000, 4.5f),
+        )
+    val pruned = CoolerHistory.prune(samples, now)
+    assertEq("prune drops 25h sample", pruned.size, 4)
+    assertEq("prune keeps newest", pruned.last().tempC, 4.5f)
+    assertEq("2h window", CoolerHistory.window(pruned, now, 2 * hour).map { it.tempC }, listOf(5f, 4.5f))
+    assertEq("10h window", CoolerHistory.window(pruned, now, 10 * hour).size, 3)
+    assertEq("24h window", CoolerHistory.window(pruned, now, 24 * hour).size, 4)
+
+    val many = (0 until 1000).map { CoolerSample(now - (1000 - it) * 10_000L, it.toFloat()) }
+    val dec = CoolerHistory.decimate(many, 100)
+    check(dec.size <= 101) { "decimate should stay near maxPoints, got ${dec.size}" }
+    assertEq("decimate keeps first", dec.first().timeMs, many.first().timeMs)
+    assertEq("decimate keeps last", dec.last().timeMs, many.last().timeMs)
+
+    val round = CoolerHistory.parseLine(CoolerHistory.encode(CoolerSample(12345L, -3.5f)))
+    assertEq("encode/parse roundtrip", round, CoolerSample(12345L, -3.5f))
+    assertEq("invalid line", CoolerHistory.parseLine("garbage"), null)
+    assertEq("label", CoolerHistory.label(10), "近 10 小时")
+    println("OK: cooler history prune/window/decimate/persist codec")
+}

@@ -69,7 +69,7 @@ android {
         applicationId = "com.t0x5.thermal"
         minSdk = 29
         targetSdk = 37
-        versionCode = 261249
+        versionCode = 261250
         versionName = "v$coreVersion"
     }
 
@@ -126,4 +126,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.foundation:foundation:1.13.0")
+    compileOnly(files("libs/xposed-api-82.jar"))
 }

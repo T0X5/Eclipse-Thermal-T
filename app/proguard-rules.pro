@@ -1,0 +1,3 @@
+-keep class com.t0x5.thermal.fusion.** { *; }
+-keep class com.t0x5.thermal.FusionIpc { *; }
+-dontwarn de.robv.android.xposed.**

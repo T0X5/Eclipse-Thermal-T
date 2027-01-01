@@ -5,8 +5,13 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 internal data class CoolerDevice(val name: String, val mac: String, val rssi: Int)
 
@@ -20,7 +25,7 @@ internal data class CoolerState(
     val rssi: Int = 0,
     val devices: List<CoolerDevice> = emptyList(),
     val status: CoolerStatus? = null,
-    val temperatureHistory: List<Float> = emptyList(),
+    val temperatureHistory: List<CoolerSample> = emptyList(),
     val error: String? = null,
     val live: Boolean = false,
 ) {
@@ -40,8 +45,13 @@ internal object CoolerRepository {
     private var ble: CoolerBle? = null
     private var appContext: Context? = null
     private val handler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var scanTimeout: Runnable? = null
     private var dismissRunnable: Runnable? = null
+    private var historyFile: File? = null
+    private var lastSampleMs = 0L
+    private var appendedSinceCompaction = 0
+    private var autoConnectOnScan = false
 
     private const val DISMISS_DELAY_MS = 120_000L
     private const val SCAN_TIMEOUT_MS = 12_000L
@@ -57,10 +67,12 @@ internal object CoolerRepository {
                 mac = prefs.getString("last_mac", "") ?: "",
                 deviceName = prefs.getString("last_name", "") ?: "",
             )
+        loadHistory(ctx)
         val b = CoolerBle(ctx)
         b.listener =
             object : CoolerBle.Listener {
                 override fun onScanState(scanning: Boolean, error: String?) {
+                    if (!scanning) autoConnectOnScan = false
                     _state.value = _state.value.copy(scanning = scanning, error = error)
                     if (!scanning) cancelScanTimeout()
                 }
@@ -74,6 +86,12 @@ internal object CoolerRepository {
                                     .sortedByDescending { it.rssi },
                             error = null,
                         )
+                    if (autoConnectOnScan) {
+                        autoConnectOnScan = false
+                        cancelScanTimeout()
+                        b.stopScan()
+                        connect(mac)
+                    }
                 }
 
                 override fun onConnecting() {
@@ -94,7 +112,6 @@ internal object CoolerRepository {
                             connecting = false,
                             connected = true,
                             error = null,
-                            temperatureHistory = emptyList(),
                         )
                     b.write(CoolerProtocol.handshake())
                     b.write(CoolerProtocol.queryLed())
@@ -116,8 +133,14 @@ internal object CoolerRepository {
                 override fun onNotify(bytes: ByteArray) {
                     val status = CoolerProtocol.parseStatus(bytes) ?: return
                     cancelDismiss()
-                    val history =
-                        (_state.value.temperatureHistory + status.coldTempC).takeLast(120)
+                    val now = System.currentTimeMillis()
+                    var history = _state.value.temperatureHistory
+                    if (now - lastSampleMs >= CoolerHistory.SAMPLE_INTERVAL_MS) {
+                        val sample = CoolerSample(now, status.coldTempC)
+                        history = CoolerHistory.prune(history + sample, now)
+                        lastSampleMs = now
+                        persistSample(sample, history)
+                    }
                     _state.value =
                         _state.value.copy(
                             connected = true,
@@ -155,11 +178,13 @@ internal object CoolerRepository {
     }
 
     fun stopScan() {
+        autoConnectOnScan = false
         cancelScanTimeout()
         ble?.stopScan()
     }
 
     fun connect(mac: String) {
+        autoConnectOnScan = false
         val device = _state.value.devices.firstOrNull { it.mac == mac }
         if (device != null) {
             _state.value =
@@ -185,9 +210,70 @@ internal object CoolerRepository {
         if (st.mac.isNotEmpty()) connect(st.mac) else startScan()
     }
 
+    /** Connect to the remembered cooler, or scan and take the first Flydigi device. */
+    fun ensureConnected() {
+        val st = _state.value
+        if (st.connected || st.connecting) return
+        if (st.scanning) {
+            autoConnectOnScan = true
+            return
+        }
+        if (st.mac.isNotEmpty()) {
+            connect(st.mac)
+            return
+        }
+        autoConnectOnScan = true
+        startScan()
+    }
+
     fun disconnect() {
+        autoConnectOnScan = false
         ble?.disconnect()
         scheduleDismissIfNeeded()
+    }
+
+    private fun loadHistory(ctx: Context) {
+        val file = File(ctx.filesDir, "cooler_temp_history.csv")
+        historyFile = file
+        val now = System.currentTimeMillis()
+        val loaded =
+            runCatching {
+                if (file.exists()) {
+                    file.readLines().mapNotNull(CoolerHistory::parseLine)
+                } else {
+                    emptyList()
+                }
+            }.getOrDefault(emptyList())
+        val pruned = CoolerHistory.prune(loaded, now)
+        _state.value = _state.value.copy(temperatureHistory = pruned)
+        lastSampleMs = pruned.lastOrNull()?.timeMs ?: 0L
+        if (loaded.size != pruned.size) {
+            ioScope.launch { runCatching { writeHistory(pruned) } }
+        }
+    }
+
+    private fun persistSample(sample: CoolerSample, all: List<CoolerSample>) {
+        val file = historyFile ?: return
+        ioScope.launch {
+            runCatching {
+                file.appendText(CoolerHistory.encode(sample) + "\n")
+                appendedSinceCompaction++
+                if (appendedSinceCompaction >= 600) {
+                    appendedSinceCompaction = 0
+                    writeHistory(all)
+                }
+            }
+        }
+    }
+
+    private fun writeHistory(samples: List<CoolerSample>) {
+        val file = historyFile ?: return
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(samples.joinToString("\n") { CoolerHistory.encode(it) })
+        if (!tmp.renameTo(file)) {
+            file.writeText(tmp.readText())
+            tmp.delete()
+        }
     }
 
     fun setCustomName(name: String) {

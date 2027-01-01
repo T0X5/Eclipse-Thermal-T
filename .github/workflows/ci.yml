@@ -63,6 +63,8 @@ jobs:
           java -jar /tmp/home-style-check.jar
           kotlinc app/src/main/java/com/t0x5/thermal/CoolerProtocol.kt checks/CoolerProtocolCheck.kt -include-runtime -d /tmp/cooler-protocol-check.jar
           java -jar /tmp/cooler-protocol-check.jar
+          kotlinc app/src/main/java/com/t0x5/thermal/CoolerHistory.kt checks/CoolerHistoryCheck.kt -include-runtime -d /tmp/cooler-history-check.jar
+          java -jar /tmp/cooler-history-check.jar
 
   android:
     name: Android lintRelease and assembleDebug

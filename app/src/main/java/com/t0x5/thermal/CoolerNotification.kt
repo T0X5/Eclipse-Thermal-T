@@ -37,7 +37,7 @@ internal object CoolerNotification {
     }
 
     @SuppressLint("NewApi")
-    fun build(context: Context, state: CoolerState): Notification {
+    fun build(context: Context, state: CoolerState, progressOverride: Int? = null): Notification {
         ensureChannel(context)
         val status = state.status
         val name = state.displayName
@@ -103,6 +103,10 @@ internal object CoolerNotification {
         }
         if (Build.VERSION.SDK_INT >= 36 && state.connected && status != null) {
             try {
+                val progress =
+                    (progressOverride
+                            ?: ((status.fanRpm.coerceIn(0, 6000) * 100 + 5999) / 6000))
+                        .coerceIn(0, 100)
                 val color =
                     when {
                         status.freezeOn -> 0xFFFF3B30.toInt()
@@ -112,7 +116,7 @@ internal object CoolerNotification {
                     }
                 val style =
                     Notification.ProgressStyle()
-                        .setProgressIndeterminate(true)
+                        .setProgress(progress)
                         .addProgressSegment(
                             Notification.ProgressStyle.Segment(100).setColor(color)
                         )

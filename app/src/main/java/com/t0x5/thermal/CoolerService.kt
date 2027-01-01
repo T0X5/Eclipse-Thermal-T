@@ -15,11 +15,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Foreground service that keeps the B8X live activity notification updated. */
 class CoolerService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var latestState: CoolerState = CoolerState()
+    private var shownProgress = 0f
+    private var lastProgress = -1
 
     override fun onCreate() {
         super.onCreate()
@@ -47,23 +54,58 @@ class CoolerService : Service() {
             stopSelf()
             return
         }
+        latestState = CoolerRepository.state.value
         scope.launch {
             CoolerRepository.state.collect { state ->
-                if (Build.VERSION.SDK_INT >= 33 &&
-                    ContextCompat.checkSelfPermission(
-                        this@CoolerService,
-                        Manifest.permission.POST_NOTIFICATIONS,
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    return@collect
+                latestState = state
+                val target = targetProgress(state)
+                if (target == null) {
+                    shownProgress = 0f
+                    lastProgress = -1
                 }
-                val nm = getSystemService(NotificationManager::class.java)
-                nm?.notify(
-                    CoolerNotification.NOTIFICATION_ID,
-                    CoolerNotification.build(this@CoolerService, state),
-                )
+                postNotification(state, target?.let { shownProgress.roundToInt() })
             }
         }
+        // Real fan-speed progress, smoothed between the 1 Hz device status frames.
+        scope.launch {
+            while (isActive) {
+                delay(180)
+                val state = latestState
+                val target = targetProgress(state)
+                if (target == null) {
+                    continue
+                }
+                shownProgress += (target - shownProgress) * 0.22f
+                if (abs(target - shownProgress) < 0.25f) shownProgress = target
+                val progress = shownProgress.roundToInt().coerceIn(0, 100)
+                if (progress != lastProgress) {
+                    postNotification(state, progress)
+                }
+            }
+        }
+    }
+
+    private fun targetProgress(state: CoolerState): Float? {
+        val status = state.status ?: return null
+        if (!state.connected) return null
+        return (status.fanRpm.coerceIn(0, 6000) * 100f / 6000f)
+    }
+
+    private fun postNotification(state: CoolerState, progress: Int?) {
+        if (progress != null) lastProgress = progress
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val nm = getSystemService(NotificationManager::class.java)
+        nm?.notify(
+            CoolerNotification.NOTIFICATION_ID,
+            CoolerNotification.build(this, state, progress),
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY

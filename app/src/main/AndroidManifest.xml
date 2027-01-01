@@ -13,8 +13,13 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
  <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
  <application android:enableOnBackInvokedCallback="true" android:label="定制温控T" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false" android:theme="@style/EclipseWindow">
- <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+ <meta-data android:name="xposedmodule" android:value="true"/>
+ <meta-data android:name="xposeddescription" android:value="将飞智散热器接入 HyperOS 融合设备中心（本应用同时是 LSPosed 模块，作用域勾选 com.milink.service）"/>
+ <meta-data android:name="xposedminversion" android:value="93"/>
+ <meta-data android:name="xposedscope" android:resource="@array/xposed_scope"/>
+ <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/><category android:name="de.robv.android.xposed.category.MODULE_SETTINGS"/></intent-filter></activity>
  <receiver android:name=".Boot" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>
  <service android:name=".CoolerService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
+ <service android:name=".CoolerBridgeService" android:exported="true" tools:ignore="ExportedService"/>
  <receiver android:name=".CoolerActionReceiver" android:exported="false"/>
  </application></manifest>
