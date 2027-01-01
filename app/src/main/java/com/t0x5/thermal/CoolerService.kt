@@ -25,14 +25,28 @@ class CoolerService : Service() {
         super.onCreate()
         CoolerRepository.init(this)
         CoolerNotification.ensureChannel(this)
-        ServiceCompat.startForeground(
-            this,
-            CoolerNotification.NOTIFICATION_ID,
-            CoolerNotification.build(this, CoolerRepository.state.value),
+        val notification =
+            CoolerNotification.build(this, CoolerRepository.state.value)
+        val type =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            else 0,
-        )
+            else 0
+        val started =
+            runCatching {
+                ServiceCompat.startForeground(
+                    this,
+                    CoolerNotification.NOTIFICATION_ID,
+                    notification,
+                    type,
+                )
+            }.isSuccess ||
+                runCatching {
+                    startForeground(CoolerNotification.NOTIFICATION_ID, notification)
+                }.isSuccess
+        if (!started) {
+            stopSelf()
+            return
+        }
         scope.launch {
             CoolerRepository.state.collect { state ->
                 if (Build.VERSION.SDK_INT >= 33 &&

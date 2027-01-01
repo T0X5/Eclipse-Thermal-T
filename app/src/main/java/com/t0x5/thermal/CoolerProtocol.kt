@@ -133,6 +133,13 @@ internal object CoolerProtocol {
 
     fun formatTemp(value: Float): String = String.format(Locale.US, "%.1f", value)
 
+    /** Any Flydigi cooler advertised name (future models included). */
+    fun isFlydigiName(name: String?): Boolean = name?.startsWith("Flydigi") == true
+
+    /** Short display name: "Flydigi B8X" -> "B8X". */
+    fun friendlyName(advertised: String): String =
+        advertised.removePrefix("Flydigi ").trim().ifEmpty { advertised }
+
     fun smartPreset(index: Int): ByteArray {
         val p = smartPresets[index.coerceIn(0, smartPresets.lastIndex)]
         return frame(

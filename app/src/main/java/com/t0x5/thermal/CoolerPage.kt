@@ -39,7 +39,7 @@ internal fun CoolerEntry(open: () -> Unit) {
     if (LocalMi.current) {
         MiSection {
             MiRow(
-                title = "飞智 B8X 散热器",
+                title = "飞智散热器",
                 summary = "蓝牙连接 · 实时活动",
                 startAction = {
                     MiIcon(
@@ -75,7 +75,7 @@ internal fun CoolerEntry(open: () -> Unit) {
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "飞智 B8X 散热器",
+                        "飞智散热器",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -153,6 +153,8 @@ internal fun CoolerPage(back: () -> Unit) {
     }
 
     var cpuTemp by remember { mutableStateOf<Float?>(null) }
+    var showRename by remember { mutableStateOf(false) }
+    var nameDraft by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) {
             cpuTemp = withContext(Dispatchers.IO) { readCpuTemp() }
@@ -176,7 +178,21 @@ internal fun CoolerPage(back: () -> Unit) {
                     tint = c.onSurface,
                 )
             }
-            Text("飞智 B8X", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c.onSurface)
+            Text(
+                state.displayName,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = c.onSurface,
+                maxLines = 1,
+            )
+            TextButton(
+                onClick = {
+                    nameDraft = state.customName
+                    showRename = true
+                }
+            ) {
+                Text("重命名", fontSize = 13.sp)
+            }
             Spacer(Modifier.weight(1f))
             when {
                 state.connected -> {
@@ -226,6 +242,33 @@ internal fun CoolerPage(back: () -> Unit) {
                 } else {
                     CoolerRepository.setLive(ctx, false)
                 }
+            },
+        )
+    }
+    if (showRename) {
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("自定义名称") },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    singleLine = true,
+                    label = { Text("散热器名称") },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        CoolerRepository.setCustomName(nameDraft)
+                        showRename = false
+                    }
+                ) {
+                    Text("保存")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRename = false }) { Text("取消") }
             },
         )
     }
@@ -357,19 +400,69 @@ private fun CoolerConnectionCard(
                     Text("断开连接")
                 }
             } else {
-                Text(
-                    state.error
-                        ?: if (state.scanning) "正在扫描附近的飞智 B8X…"
-                        else "靠近散热器并开机，然后开始扫描",
-                    fontSize = 13.sp,
-                    color = if (state.error != null) c.error else c.onSurfaceVariant,
-                )
-                Button(
-                    onClick = onScan,
-                    enabled = !state.scanning && !state.connecting,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(if (state.scanning) "扫描中…" else "扫描附近散热器")
+                state.error?.let {
+                    Text(it, fontSize = 13.sp, color = c.error)
+                }
+                if (state.devices.isNotEmpty()) {
+                    Text(
+                        "选择要连接的散热器",
+                        fontSize = 13.sp,
+                        color = c.onSurfaceVariant,
+                    )
+                    state.devices.forEach { device ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    CoolerProtocol.friendlyName(device.name),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = c.onSurface,
+                                )
+                                Text(
+                                    "${device.mac} · ${device.rssi} dBm",
+                                    fontSize = 12.sp,
+                                    color = c.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = { CoolerRepository.connect(device.mac) },
+                                enabled = !state.connecting,
+                            ) {
+                                Text(if (state.connecting) "连接中…" else "连接")
+                            }
+                        }
+                    }
+                }
+                if (state.scanning) {
+                    Text(
+                        "正在扫描附近的飞智散热器…",
+                        fontSize = 13.sp,
+                        color = c.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = { CoolerRepository.stopScan() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("停止扫描")
+                    }
+                } else {
+                    Text(
+                        if (state.devices.isEmpty()) "靠近散热器并开机，然后开始扫描"
+                        else "未找到目标？可以重新扫描",
+                        fontSize = 13.sp,
+                        color = c.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = onScan,
+                        enabled = !state.connecting,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("扫描附近散热器")
+                    }
                 }
             }
         }
@@ -574,7 +667,7 @@ private fun CoolerLiveCard(state: CoolerState, onChange: (Boolean) -> Unit) {
                     color = c.onSurface,
                 )
                 Text(
-                    "在通知栏/锁屏显示 B8X 温度、转速和快捷按钮",
+                    "在通知栏/锁屏显示温度、转速和快捷按钮",
                     fontSize = 12.sp,
                     color = c.onSurfaceVariant,
                 )

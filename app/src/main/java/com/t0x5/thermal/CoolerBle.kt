@@ -84,7 +84,7 @@ internal class CoolerBle(private val context: Context) {
                         } catch (_: SecurityException) {
                             null
                         }
-                if (deviceName != CoolerProtocol.DEVICE_NAME) return
+                if (!CoolerProtocol.isFlydigiName(deviceName)) return
                 val mac =
                     try {
                         result.device.address

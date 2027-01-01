@@ -14,6 +14,7 @@ import java.util.Locale
 internal object CoolerNotification {
     const val CHANNEL_ID = "cooler_live"
     const val NOTIFICATION_ID = 0x8B8
+    const val ACTION_CONNECT = "com.t0x5.thermal.COOLER_CONNECT"
     const val ACTION_DISCONNECT = "com.t0x5.thermal.COOLER_DISCONNECT"
     const val ACTION_CYCLE_MODE = "com.t0x5.thermal.COOLER_CYCLE_MODE"
     const val ACTION_TOGGLE_FREEZE = "com.t0x5.thermal.COOLER_TOGGLE_FREEZE"
@@ -29,7 +30,7 @@ internal object CoolerNotification {
                 NotificationManager.IMPORTANCE_LOW,
             )
                 .apply {
-                    description = "飞智 B8X 温度、转速与快捷控制"
+                    description = "散热器温度、转速与快捷控制"
                     setShowBadge(false)
                 }
         nm.createNotificationChannel(channel)
@@ -39,14 +40,15 @@ internal object CoolerNotification {
     fun build(context: Context, state: CoolerState): Notification {
         ensureChannel(context)
         val status = state.status
+        val name = state.displayName
         val temp =
             status?.let { String.format(Locale.US, "%.1f", it.coldTempC) } ?: "—"
-        val title = if (state.connected) "B8X · ${temp}°C" else "飞智 B8X"
+        val title = if (state.connected) "$name · ${temp}°C" else name
         val text =
             if (state.connected && status != null) {
                 "转速 ${status.fanRpm}RPM | ${status.modeName} | 制冷 ${status.coldLevel}"
             } else {
-                "未连接 · 点击打开散热器"
+                "未连接 · 点击连接"
             }
         val open =
             PendingIntent.getActivity(
@@ -85,6 +87,8 @@ internal object CoolerNotification {
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+        if (state.connected) {
+            builder
                 .addAction(action(ACTION_DISCONNECT, "断开", 1))
                 .addAction(action(ACTION_CYCLE_MODE, "模式", 2))
                 .addAction(
@@ -94,18 +98,27 @@ internal object CoolerNotification {
                         3,
                     )
                 )
-        if (Build.VERSION.SDK_INT >= 36) {
+        } else {
+            builder.addAction(action(ACTION_CONNECT, "连接", 1))
+        }
+        if (Build.VERSION.SDK_INT >= 36 && state.connected && status != null) {
             try {
-                val rpm = status?.fanRpm ?: 0
-                val progress = (rpm.coerceIn(0, 6000) * 100 / 6000)
+                val progress =
+                    (status.fanRpm.coerceIn(1, 6000) * 100 / 6000).coerceIn(1, 100)
+                val color =
+                    when {
+                        status.freezeOn -> 0xFFFF3B30.toInt()
+                        status.runMode == 1 -> 0xFF38BDF8.toInt()
+                        status.runMode == 3 -> 0xFFA855F7.toInt()
+                        else -> 0xFF34D399.toInt()
+                    }
                 val style =
                     Notification.ProgressStyle()
                         .setProgress(progress)
                         .addProgressSegment(
-                            Notification.ProgressStyle.Segment(100)
-                                .setColor(0xFF38E1FF.toInt())
+                            Notification.ProgressStyle.Segment(100).setColor(color)
                         )
-                        .setStyledByProgress(false)
+                        .setStyledByProgress(true)
                 builder.setStyle(style)
                 builder.setRequestPromotedOngoing(true)
                 builder.setShortCriticalText("${temp}°C")

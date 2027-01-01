@@ -59,5 +59,10 @@ fun main() {
     check(s.modeName == "智能变频")
     check(s.powerLabel == "30W")
     check(s.coldIntensity == "弱")
+    check(CoolerProtocol.isFlydigiName("Flydigi B8X"))
+    check(CoolerProtocol.isFlydigiName("Flydigi B9X"))
+    check(!CoolerProtocol.isFlydigiName("Other Cooler"))
+    check(CoolerProtocol.friendlyName("Flydigi B8X") == "B8X")
+    check(CoolerProtocol.friendlyName("Flydigi B9X") == "B9X")
     println("OK: B8X status decode, presets, freeze and query frames")
 }
