@@ -24,11 +24,8 @@ internal object HomeStyles {
             ModeStyle("cool", "清凉", 1, 0xFF4BD6E8, 0xFF0891B2),
             ModeStyle("pro", "均衡", 2, 0xFF8B9BFF, 0xFF4F5BD5),
             ModeStyle("extreme", "强悍", 3, 0xFFFFA94D, 0xFFD97706),
-            ModeStyle("danger", "极限", 4, 0xFFFF6A1F, 0xFFD93A0F),
+            ModeStyle("danger", "极限", 4, 0xFFFF3B30, 0xFFD92D20),
         )
-
-    /** Fire gradient (bright ember -> flame -> deep red) for the danger ("burning") tile. */
-    val flameGradient = listOf(0xFFFFC857, 0xFFFF6A1F, 0xFFD7261E)
 
     /** Battery-level gradient: red (empty) -> amber -> yellow -> lime -> green (full). */
     val batteryStops =

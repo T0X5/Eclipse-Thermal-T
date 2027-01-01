@@ -156,14 +156,12 @@ private fun ModeTile(
     val style = HomeStyles.mode(id)
     val accent = Color(HomeStyles.modeAccent(id, dark) ?: 0xFF8B9BFF)
     val danger = id == "danger"
-    fun flame(alpha: Float = 1f): Brush =
-        Brush.linearGradient(HomeStyles.flameGradient.map { Color(it).copy(alpha = alpha) })
     val targetColor =
         lerp(
             c.surfaceContainer,
             accent,
             when {
-                selected && danger -> if (dark) .32f else .20f
+                selected && danger -> if (dark) .46f else .28f
                 selected -> if (dark) .30f else .20f
                 else -> if (dark) .09f else .06f
             },
@@ -177,7 +175,7 @@ private fun ModeTile(
     val tint by
         androidx.compose.animation.animateColorAsState(
             when {
-                selected && danger -> if (dark) Color(0xFFFFE8D2) else Color(0xFF7C2D12)
+                selected && danger -> if (dark) Color(0xFFFFE3E0) else Color(0xFF7F1D1D)
                 selected -> accent
                 else -> c.onSurface
             },
@@ -189,21 +187,17 @@ private fun ModeTile(
         modifier =
             modifier
                 .then(
-                    when {
-                        selected && danger ->
-                            Modifier.border(
-                                1.5.dp,
-                                flame(if (dark) .92f else .78f),
-                                shape,
-                            )
-                        selected ->
-                            Modifier.border(
-                                1.dp,
-                                accent.copy(alpha = if (dark) .46f else .36f),
-                                shape,
-                            )
-                        else -> Modifier
-                    }
+                    if (selected)
+                        Modifier.border(
+                            if (danger) 1.5.dp else 1.dp,
+                            accent.copy(
+                                alpha =
+                                    if (danger) (if (dark) .82f else .66f)
+                                    else (if (dark) .46f else .36f)
+                            ),
+                            shape,
+                        )
+                    else Modifier
                 )
                 .semantics { this.selected = selected },
         cornerRadius = MiCorners.tile,
@@ -218,33 +212,21 @@ private fun ModeTile(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val badge = RoundedCornerShape(12.dp)
                 Box(
                     Modifier.size(36.dp)
-                        .clip(badge)
-                        .then(
-                            if (danger)
-                                Modifier.background(
-                                    if (selected) flame() else flame(.16f)
-                                )
-                            else
-                                Modifier.background(
-                                    accent.copy(alpha = if (selected) .24f else .14f)
-                                )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (danger && selected) accent
+                            else accent.copy(alpha = if (selected) .24f else .14f)
                         )
-                        .then(
-                            if (danger)
-                                Modifier.border(
-                                    1.dp,
-                                    flame(if (selected) .95f else .45f),
-                                    badge,
-                                )
-                            else
-                                Modifier.border(
-                                    1.dp,
-                                    accent.copy(alpha = if (selected) .42f else .18f),
-                                    badge,
-                                )
+                        .border(
+                            1.dp,
+                            accent.copy(
+                                alpha =
+                                    if (danger) (if (selected) .9f else .34f)
+                                    else (if (selected) .42f else .18f)
+                            ),
+                            RoundedCornerShape(12.dp),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -275,9 +257,9 @@ private fun ModeTile(
                     ) {
                         Box(
                             Modifier.size(22.dp)
-                                .then(
-                                    if (danger) Modifier.background(flame(), CircleShape)
-                                    else Modifier.background(accent.copy(alpha = .20f), CircleShape)
+                                .background(
+                                    if (danger) accent else accent.copy(alpha = .20f),
+                                    CircleShape,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {

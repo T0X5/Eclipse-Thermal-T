@@ -8,11 +8,8 @@ fun main() {
     check(HomeStyles.modes.map { it.light }.toSet().size == 4)
     check(HomeStyles.mode("cool")?.label == "清凉")
     check(HomeStyles.modeAccent("danger", true) != HomeStyles.modeAccent("danger", false))
-    check(HomeStyles.modeAccent("danger", true) == 0xFFFF6A1F)
-    check(HomeStyles.modeAccent("danger", false) == 0xFFD93A0F)
-    check(HomeStyles.flameGradient.size == 3)
-    check(HomeStyles.flameGradient.toSet().size == 3)
-    check(HomeStyles.flameGradient.all { (it and 0xFF000000L) == 0xFF000000L })
+    check(HomeStyles.modeAccent("danger", true) == 0xFFFF3B30)
+    check(HomeStyles.modeAccent("danger", false) == 0xFFD92D20)
     check(HomeStyles.mode("official") == null)
 
     check(HomeStyles.batteryColor(-1, true) == null)
@@ -37,5 +34,5 @@ fun main() {
     }
     val maxStep = (0 until 100).maxOf { diff(colors[it], colors[it + 1]) }
     check(maxStep < 30) { "battery gradient jumps too abruptly: $maxStep" }
-    println("OK: level gradient (red->green), flame danger and tier mapping")
+    println("OK: level gradient (red->green), red danger and tier mapping")
 }
