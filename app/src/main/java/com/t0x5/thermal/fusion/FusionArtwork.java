@@ -34,6 +34,7 @@ public final class FusionArtwork {
     public static final int GLYPH_LED_FLOW = 7;
     public static final int GLYPH_LED_SOLID = 8;
     public static final int GLYPH_LED_OFF = 9;
+    public static final int GLYPH_THERMO = 10;
 
     private static volatile String modulePath;
     private static volatile Bitmap cachedHeroBitmap;
@@ -146,18 +147,73 @@ public final class FusionArtwork {
         float cy = size * 0.5f;
         float r = size * 0.44f;
 
-        p.setShader(new RadialGradient(cx, cy, r,
-                new int[]{0xFF3A4556, 0xFF1E242E},
-                new float[]{0.35f, 1.0f}, Shader.TileMode.CLAMP));
+        // Soft outer halo
+        p.setShader(new RadialGradient(cx, cy, r * 1.30f,
+                new int[]{0x332074FF, 0x112074FF, 0x00000000},
+                new float[]{0.55f, 0.80f, 1.0f}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r * 1.30f, p);
+        p.setShader(null);
+
+        // Brushed-metal outer ring
+        p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
+                new int[]{0xFFE7ECF5, 0xFF9AA6B8, 0xFFF4F7FC, 0xFF7F8B9E},
+                new float[]{0f, 0.35f, 0.62f, 1f}, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, r, p);
         p.setShader(null);
 
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(size * 0.03f);
-        p.setColor(0xFF8AA8D6);
-        c.drawCircle(cx, cy, r * 0.78f, p);
+        // Dark cooling face
+        float inner = r * 0.82f;
+        p.setShader(new RadialGradient(cx, cy, inner,
+                new int[]{0xFF2E3A4D, 0xFF141A23},
+                new float[]{0.25f, 1.0f}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, inner, p);
+        p.setShader(null);
 
-        drawSnowflake(c, cx, cy, r * 0.48f, 0xFF6BC5FF, size * 0.035f);
+        // Concentric grille rings
+        p.setStyle(Paint.Style.STROKE);
+        for (int i = 1; i <= 3; i++) {
+            p.setStrokeWidth(size * 0.010f);
+            p.setColor(0x55A9C4EA);
+            c.drawCircle(cx, cy, inner * (0.28f + i * 0.21f), p);
+        }
+
+        // Radial fan blades
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xCC3C4C63);
+        float bladeR = inner * 0.86f;
+        float hubR = inner * 0.26f;
+        for (int i = 0; i < 9; i++) {
+            c.save();
+            c.rotate(i * 40f, cx, cy);
+            Path blade = new Path();
+            blade.moveTo(cx + hubR * 0.7f, cy - bladeR * 0.10f);
+            blade.quadTo(cx + bladeR * 0.55f, cy - bladeR * 0.42f,
+                    cx + bladeR * 0.95f, cy - bladeR * 0.18f);
+            blade.quadTo(cx + bladeR * 0.60f, cy + bladeR * 0.10f,
+                    cx + hubR * 0.7f, cy + bladeR * 0.10f);
+            blade.close();
+            c.drawPath(blade, p);
+            c.restore();
+        }
+
+        // Center hub with snowflake
+        p.setShader(new RadialGradient(cx, cy, hubR * 1.15f,
+                new int[]{0xFF223046, 0xFF0C1118},
+                new float[]{0.45f, 1.0f}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, hubR, p);
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(size * 0.012f);
+        p.setColor(0xAA6BC5FF);
+        c.drawCircle(cx, cy, hubR * 1.02f, p);
+        drawSnowflake(c, cx, cy, hubR * 0.58f, 0xFF6BC5FF, size * 0.022f);
+
+        // Top rim highlight
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(size * 0.012f);
+        p.setColor(0x88FFFFFF);
+        RectF rim = new RectF(cx - r * 0.94f, cy - r * 0.94f, cx + r * 0.94f, cy + r * 0.94f);
+        c.drawArc(rim, 205f, 75f, false, p);
         return bmp;
     }
 
@@ -276,6 +332,9 @@ public final class FusionArtwork {
                         break;
                     case GLYPH_LED_OFF:
                         drawLedOff(canvas, cx, cy, r, color, stroke);
+                        break;
+                    case GLYPH_THERMO:
+                        drawThermo(canvas, cx, cy, r, color, stroke);
                         break;
                 }
             }
@@ -455,6 +514,27 @@ public final class FusionArtwork {
             c.drawLine(cx + r * 0.62f * cos, cy + r * 0.62f * sin,
                     cx + r * 0.94f * cos, cy + r * 0.94f * sin, p);
         }
+    }
+
+    private static void drawThermo(Canvas c, float cx, float cy, float r, int color, float stroke) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(stroke);
+
+        float tubeTop = cy - r * 0.95f;
+        float bulbY = cy + r * 0.55f;
+        c.drawLine(cx, tubeTop, cx, bulbY - r * 0.20f, p);
+        p.setStyle(Paint.Style.FILL);
+        c.drawCircle(cx, bulbY, r * 0.42f, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(stroke * 0.75f);
+        c.drawCircle(cx, bulbY, r * 0.62f, p);
+        float tickX1 = cx - r * 0.80f;
+        float tickX2 = cx - r * 0.48f;
+        c.drawLine(tickX1, cy - r * 0.55f, tickX2, cy - r * 0.55f, p);
+        c.drawLine(tickX1, cy - r * 0.15f, tickX2, cy - r * 0.15f, p);
     }
 
     private static void drawLedOff(Canvas c, float cx, float cy, float r, int color, float stroke) {

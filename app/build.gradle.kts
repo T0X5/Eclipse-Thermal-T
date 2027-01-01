@@ -69,7 +69,7 @@ android {
         applicationId = "com.t0x5.thermal"
         minSdk = 29
         targetSdk = 37
-        versionCode = 261253
+        versionCode = 261254
         versionName = "v$coreVersion"
     }
 

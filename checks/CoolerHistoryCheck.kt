@@ -48,5 +48,10 @@ fun main() {
     )
     assertEq("invalid line", CoolerHistory.parseLine("garbage"), null)
     assertEq("label", CoolerHistory.label(10), "近 10 小时")
+    assertEq("niceBounds wide", CoolerHistory.niceBounds(-9.8f, 90.2f), -20f to 100f)
+    assertEq("niceBounds narrow", CoolerHistory.niceBounds(4f, 5f), 2f to 8f)
+    assertEq("niceBounds bad input", CoolerHistory.niceBounds(Float.NaN, 10f), 0f to 40f)
+    val bounded = CoolerHistory.niceBounds(26.3f, 31.7f)
+    check(bounded.first <= 26.3f && bounded.second >= 31.7f) { "niceBounds must cover range: $bounded" }
     println("OK: cooler history prune/window/decimate/persist codec")
 }

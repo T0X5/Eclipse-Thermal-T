@@ -1,5 +1,8 @@
 package com.t0x5.thermal
 
+import kotlin.math.ceil
+import kotlin.math.floor
+
 /** One timestamped temperature sample (cold plate + host CPU / battery). */
 data class CoolerSample(
     val timeMs: Long,
@@ -64,6 +67,22 @@ object CoolerHistory {
     }
 
     fun label(hours: Int): String = "近 $hours 小时"
+
+    /** Rounds a combined temperature range out to readable 5-degree bounds for the unified chart. */
+    fun niceBounds(minV: Float, maxV: Float): Pair<Float, Float> {
+        if (!minV.isFinite() || !maxV.isFinite()) return 0f to 40f
+        val span = (maxV - minV).coerceAtLeast(0f)
+        if (span < 4f) {
+            val mid = (minV + maxV) / 2f
+            val lo = floor((mid - 2f) / 2f) * 2f
+            val hi = ceil((mid + 2f) / 2f) * 2f
+            return lo to hi
+        }
+        val pad = span * 0.08f
+        val lo = floor((minV - pad) / 5f) * 5f
+        val hi = ceil((maxV + pad) / 5f) * 5f
+        return lo to maxOf(hi, lo + 5f)
+    }
 
     /** Drops legacy trip-point readings (e.g. the fixed 105℃ CPU trip zone). */
     private fun sanitize(sample: CoolerSample): CoolerSample {

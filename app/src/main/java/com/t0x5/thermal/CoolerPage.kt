@@ -20,6 +20,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -28,8 +29,6 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlin.math.ceil
-import kotlin.math.floor
 import top.yukonga.miuix.kmp.basic.BasicComponent as MiRow
 import top.yukonga.miuix.kmp.basic.Icon as MiIcon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -865,17 +864,31 @@ private fun CoolerTimerCard(state: CoolerState) {
 private fun CoolerTemperatureCard(state: CoolerState) {
     val c = MaterialTheme.colorScheme
     var windowHours by remember { mutableIntStateOf(2) }
+    var visible by remember { mutableStateOf(listOf(true, true, true)) }
     val now = System.currentTimeMillis()
     val windowMs = windowHours * 60L * 60L * 1000L
     val windowData = CoolerHistory.window(state.temperatureHistory, now, windowMs)
-    val chartSamples = CoolerHistory.decimate(windowData, 140)
-    val coldPoints = chartSamples.map { it.timeMs to it.tempC }
-    val cpuPoints = chartSamples.mapNotNull { s -> s.cpuC?.let { s.timeMs to it } }
-    val batteryPoints = chartSamples.mapNotNull { s -> s.batteryC?.let { s.timeMs to it } }
+    val chartSamples = CoolerHistory.decimate(windowData, 160)
+    val series =
+        listOf(
+            Triple("冷面", Color(0xFF38BDF8), chartSamples.map { it.timeMs to it.tempC }),
+            Triple("CPU", Color(0xFFFB923C), chartSamples.mapNotNull { s -> s.cpuC?.let { s.timeMs to it } }),
+            Triple("电池", Color(0xFF34D399), chartSamples.mapNotNull { s -> s.batteryC?.let { s.timeMs to it } }),
+        )
+    val shownValues =
+        series
+            .filterIndexed { index, _ -> visible[index] }
+            .flatMap { it.third }
+            .map { it.second }
+    val bounds =
+        if (shownValues.isEmpty()) null
+        else CoolerHistory.niceBounds(shownValues.minOrNull() ?: 0f, shownValues.maxOrNull() ?: 40f)
+    val hasCurve =
+        series.withIndex().any { (index, item) -> visible[index] && item.third.size > 1 }
     Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -891,14 +904,11 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                         color = c.onSurfaceVariant,
                     )
                 }
-                state.temperatureHistory.lastOrNull()?.let {
-                    Text(
-                        String.format(java.util.Locale.US, "%.1f°C", it.tempC),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = c.onSurface,
-                    )
-                }
+                Text(
+                    "每 10 秒",
+                    fontSize = 11.sp,
+                    color = c.onSurfaceVariant,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(2, 10, 24).forEach { hours ->
@@ -909,123 +919,204 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                     ) { windowHours = hours }
                 }
             }
-            CoolerSeriesChart("冷面", Color(0xFF38BDF8), coldPoints, now, windowMs)
-            CoolerSeriesChart("CPU", Color(0xFFFB923C), cpuPoints, now, windowMs)
-            CoolerSeriesChart("电池", Color(0xFF34D399), batteryPoints, now, windowMs)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                series.forEachIndexed { index, (label, color, points) ->
+                    CoolerLegendItem(
+                        label = label,
+                        color = color,
+                        value = points.lastOrNull()?.second,
+                        visible = visible[index],
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        val next = visible.toMutableList()
+                        next[index] = !next[index]
+                        visible = next
+                    }
+                }
+            }
+            if (hasCurve && bounds != null) {
+                val lo = bounds.first
+                val hi = bounds.second
+                val startMs = now - windowMs
+                Canvas(Modifier.fillMaxWidth().height(180.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val left = 34.dp.toPx()
+                    val right = w - 2.dp.toPx()
+                    val top = 6.dp.toPx()
+                    val bottom = h - 20.dp.toPx()
+                    val span = (hi - lo).coerceAtLeast(0.1f)
+                    val labelColor = c.onSurfaceVariant
+                    val labelPaint =
+                        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = labelColor.toArgb()
+                            textSize = 10.sp.toPx()
+                        }
+                    val gridColor = labelColor.copy(alpha = .12f)
+                    val levels = listOf(hi, (lo + hi) / 2f, lo)
+                    levels.forEach { value ->
+                        val gy = bottom - (bottom - top) * ((value - lo) / span)
+                        drawLine(gridColor, Offset(left, gy), Offset(right, gy), 1.dp.toPx())
+                        val text = String.format(java.util.Locale.US, "%.0f°", value)
+                        val tw = labelPaint.measureText(text)
+                        drawContext.canvas.nativeCanvas.drawText(
+                            text,
+                            left - 6.dp.toPx() - tw,
+                            gy + 3.5.dp.toPx(),
+                            labelPaint,
+                        )
+                    }
+                    val timePattern = if (windowHours >= 24) "MM-dd HH:mm" else "HH:mm"
+                    val timeFmt = java.text.SimpleDateFormat(timePattern, java.util.Locale.getDefault())
+                    val xTicks = listOf(now - windowMs, now - windowMs / 2, now)
+                    xTicks.forEachIndexed { index, tickMs ->
+                        val text =
+                            if (index == 2) "现在" else timeFmt.format(java.util.Date(tickMs))
+                        val tw = labelPaint.measureText(text)
+                        val tx =
+                            when (index) {
+                                0 -> left
+                                1 -> (left + right) / 2f - tw / 2f
+                                else -> right - tw
+                            }
+                        drawContext.canvas.nativeCanvas.drawText(
+                            text,
+                            tx,
+                            h - 4.dp.toPx(),
+                            labelPaint,
+                        )
+                    }
+                    series.forEachIndexed { index, (_, color, points) ->
+                        if (!visible[index] || points.size < 2) return@forEachIndexed
+                        drawCoolerSeries(
+                            points = points,
+                            color = color,
+                            startMs = startMs,
+                            windowMs = windowMs,
+                            left = left,
+                            right = right,
+                            top = top,
+                            bottom = bottom,
+                            lo = lo,
+                            hi = hi,
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    Modifier.fillMaxWidth().height(120.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (visible.any { it }) "连接散热器后开始记录，每 10 秒采样一次"
+                        else "点击上方图例显示温度曲线",
+                        fontSize = 12.sp,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun CoolerSeriesChart(
+private fun CoolerLegendItem(
     label: String,
     color: Color,
-    points: List<Pair<Long, Float>>,
-    now: Long,
-    windowMs: Long,
+    value: Float?,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).background(color, CircleShape))
-            Spacer(Modifier.width(5.dp))
+    Row(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.surfaceVariant.copy(alpha = if (visible) .65f else .28f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(8.dp)
+                .background(
+                    if (visible) color else c.onSurfaceVariant.copy(alpha = .35f),
+                    CircleShape,
+                )
+        )
+        Spacer(Modifier.width(6.dp))
+        Column {
+            Text(label, fontSize = 11.sp, color = c.onSurfaceVariant)
             Text(
-                label,
-                fontSize = 13.sp,
+                value?.let { String.format(java.util.Locale.US, "%.1f°C", it) } ?: "—",
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = c.onSurface,
+                color = if (visible) c.onSurface else c.onSurfaceVariant,
             )
-            Spacer(Modifier.weight(1f))
-            if (points.size > 1) {
-                val minV = points.minOf { it.second }
-                val maxV = points.maxOf { it.second }
-                Text(
-                    String.format(
-                        java.util.Locale.US,
-                        "%.1f°C  %.1f~%.1f",
-                        points.last().second,
-                        minV,
-                        maxV,
-                    ),
-                    fontSize = 11.sp,
-                    color = c.onSurfaceVariant,
-                )
-            } else {
-                Text("暂无数据", fontSize = 11.sp, color = c.onSurfaceVariant)
-            }
-        }
-        if (points.size > 1) {
-            val minV = points.minOf { it.second }
-            val maxV = points.maxOf { it.second }
-            val lo = floor(minV - 0.5f)
-            val hi = ceil(maxV + 0.5f).coerceAtLeast(lo + 1f)
-            val startMs = now - windowMs
-            Canvas(Modifier.fillMaxWidth().height(48.dp)) {
-                val w = size.width
-                val h = size.height
-                val span = (hi - lo).coerceAtLeast(0.1f)
-                fun x(ms: Long) =
-                    w * ((ms - startMs).toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
-                fun y(v: Float) = h - h * ((v - lo) / span).coerceIn(0f, 1f)
-                for (k in 0..1) {
-                    val gy = h * k
-                    drawLine(
-                        c.onSurfaceVariant.copy(alpha = .10f),
-                        Offset(0f, gy),
-                        Offset(w, gy),
-                        1.dp.toPx(),
-                    )
-                }
-                fun drawSegment(from: Int, to: Int) {
-                    if (to <= from) return
-                    val line =
-                        Path().apply {
-                            moveTo(x(points[from].first), y(points[from].second))
-                            for (i in from + 1..to) lineTo(x(points[i].first), y(points[i].second))
-                        }
-                    val fill =
-                        Path().apply {
-                            moveTo(x(points[from].first), h)
-                            lineTo(x(points[from].first), y(points[from].second))
-                            for (i in from + 1..to) lineTo(x(points[i].first), y(points[i].second))
-                            lineTo(x(points[to].first), h)
-                            close()
-                        }
-                    drawPath(
-                        fill,
-                        Brush.verticalGradient(
-                            listOf(color.copy(alpha = .22f), Color.Transparent),
-                            startY = 0f,
-                            endY = h,
-                        ),
-                    )
-                    drawPath(
-                        line,
-                        color,
-                        style =
-                            Stroke(
-                                width = 2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                    )
-                }
-                var segmentStart = 0
-                for (i in 1 until points.size) {
-                    if (points[i].first - points[i - 1].first > CoolerHistory.GAP_MS) {
-                        drawSegment(segmentStart, i - 1)
-                        segmentStart = i
-                    }
-                }
-                drawSegment(segmentStart, points.lastIndex)
-                drawCircle(
-                    color,
-                    2.5.dp.toPx(),
-                    Offset(x(points.last().first), y(points.last().second)),
-                )
-            }
         }
     }
+}
+
+private fun DrawScope.drawCoolerSeries(
+    points: List<Pair<Long, Float>>,
+    color: Color,
+    startMs: Long,
+    windowMs: Long,
+    left: Float,
+    right: Float,
+    top: Float,
+    bottom: Float,
+    lo: Float,
+    hi: Float,
+) {
+    val span = (hi - lo).coerceAtLeast(0.1f)
+    fun x(ms: Long): Float =
+        left + (right - left) * ((ms - startMs).toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
+    fun y(v: Float): Float = bottom - (bottom - top) * ((v - lo) / span).coerceIn(0f, 1f)
+    fun drawRun(from: Int, to: Int) {
+        if (to <= from) return
+        val path = Path()
+        path.moveTo(x(points[from].first), y(points[from].second))
+        for (i in from until to) {
+            val p0 = points[if (i > from) i - 1 else i]
+            val p1 = points[i]
+            val p2 = points[i + 1]
+            val p3 = points[if (i + 2 <= to) i + 2 else i + 1]
+            val x0 = x(p0.first)
+            val y0 = y(p0.second)
+            val x1 = x(p1.first)
+            val y1 = y(p1.second)
+            val x2 = x(p2.first)
+            val y2 = y(p2.second)
+            val x3 = x(p3.first)
+            val y3 = y(p3.second)
+            val cp1x = x1 + (x2 - x0) / 6f
+            val cp1y = (y1 + (y2 - y0) / 6f).coerceIn(top, bottom)
+            val cp2x = x2 - (x3 - x1) / 6f
+            val cp2y = (y2 - (y3 - y1) / 6f).coerceIn(top, bottom)
+            path.cubicTo(cp1x, cp1y, cp2x, cp2y, x2, y2)
+        }
+        drawPath(
+            path,
+            color.copy(alpha = .16f),
+            style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+            path,
+            color,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+    var segmentStart = 0
+    for (i in 1 until points.size) {
+        if (points[i].first - points[i - 1].first > CoolerHistory.GAP_MS) {
+            drawRun(segmentStart, i - 1)
+            segmentStart = i
+        }
+    }
+    drawRun(segmentStart, points.lastIndex)
+    val last = points.last()
+    drawCircle(color, 3.2.dp.toPx(), Offset(x(last.first), y(last.second)))
 }
 
 @Composable
