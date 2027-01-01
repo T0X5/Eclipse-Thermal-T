@@ -1,12 +1,15 @@
 package com.t0x5.thermal
 
+import android.Manifest
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +35,14 @@ class CoolerService : Service() {
         )
         scope.launch {
             CoolerRepository.state.collect { state ->
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(
+                        this@CoolerService,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    return@collect
+                }
                 val nm = getSystemService(NotificationManager::class.java)
                 nm?.notify(
                     CoolerNotification.NOTIFICATION_ID,

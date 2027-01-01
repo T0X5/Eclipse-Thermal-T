@@ -141,7 +141,12 @@ internal fun CoolerPage(back: () -> Unit) {
                 }
             }
         val sticky =
-            ctx.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ContextCompat.registerReceiver(
+                ctx,
+                receiver,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
         val t = sticky?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -999) ?: -999
         if (t > 0) batteryTemp = t / 10f
         onDispose { runCatching { ctx.unregisterReceiver(receiver) } }

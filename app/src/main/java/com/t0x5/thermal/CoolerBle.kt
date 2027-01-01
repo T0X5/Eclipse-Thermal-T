@@ -72,6 +72,7 @@ internal class CoolerBle(private val context: Context) {
 
     private val scanCallback =
         object : ScanCallback() {
+            @SuppressLint("MissingPermission")
             override fun onScanResult(callbackType: Int, result: ScanResult?) {
                 if (!scanning || result == null) return
                 val recordName = result.scanRecord?.deviceName
@@ -102,6 +103,7 @@ internal class CoolerBle(private val context: Context) {
 
     private val gattCallback =
         object : BluetoothGattCallback() {
+            @SuppressLint("MissingPermission")
             override fun onConnectionStateChange(g: BluetoothGatt?, status: Int, newState: Int) {
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> {
@@ -121,6 +123,7 @@ internal class CoolerBle(private val context: Context) {
                 }
             }
 
+            @SuppressLint("MissingPermission")
             @Suppress("DEPRECATION")
             override fun onServicesDiscovered(g: BluetoothGatt?, status: Int) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
@@ -182,6 +185,7 @@ internal class CoolerBle(private val context: Context) {
             }
 
             @Deprecated("Deprecated in Java")
+            @SuppressLint("MissingPermission")
             @Suppress("DEPRECATION")
             override fun onCharacteristicChanged(
                 g: BluetoothGatt,
@@ -328,6 +332,7 @@ internal class CoolerBle(private val context: Context) {
         listener?.onDisconnected(null)
     }
 
+    @SuppressLint("MissingPermission")
     private fun disconnectGatt() {
         handler.removeCallbacks(writeTimeout)
         writing = false
