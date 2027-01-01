@@ -17,6 +17,7 @@ object CoolerHistory {
 
     fun prune(samples: List<CoolerSample>, nowMs: Long): List<CoolerSample> =
         samples
+            .map { sanitize(it) }
             .filter { it.timeMs in (nowMs - MAX_AGE_MS)..nowMs }
             .sortedBy { it.timeMs }
             .takeLast(MAX_SAMPLES)
@@ -59,8 +60,19 @@ object CoolerHistory {
             } else {
                 null
             }
-        return CoolerSample(time, temp, cpu, battery)
+        return sanitize(CoolerSample(time, temp, cpu, battery))
     }
 
     fun label(hours: Int): String = "近 $hours 小时"
+
+    /** Drops legacy trip-point readings (e.g. the fixed 105℃ CPU trip zone). */
+    private fun sanitize(sample: CoolerSample): CoolerSample {
+        val cpu = sample.cpuC?.takeIf { it in 10f..100f }
+        val battery = sample.batteryC?.takeIf { it in 0f..80f }
+        return if (cpu == sample.cpuC && battery == sample.batteryC) {
+            sample
+        } else {
+            sample.copy(cpuC = cpu, batteryC = battery)
+        }
+    }
 }

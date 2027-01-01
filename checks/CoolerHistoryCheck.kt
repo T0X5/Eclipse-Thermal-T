@@ -41,6 +41,11 @@ fun main() {
         CoolerHistory.parseLine("12345,-3.5"),
         CoolerSample(12345L, -3.5f),
     )
+    assertEq(
+        "drops legacy 105C trip CPU reading",
+        CoolerHistory.parseLine("12345,-3.5,105.0,30.0"),
+        CoolerSample(12345L, -3.5f, null, 30.0f),
+    )
     assertEq("invalid line", CoolerHistory.parseLine("garbage"), null)
     assertEq("label", CoolerHistory.label(10), "近 10 小时")
     println("OK: cooler history prune/window/decimate/persist codec")
