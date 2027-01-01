@@ -623,10 +623,9 @@ public final class FusionCenterHook {
             icon.setVisibility(View.VISIBLE);
             icon.clearColorFilter();
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int pad = FusionArtwork.dp(ctx, 10);
+            int pad = FusionArtwork.dp(ctx, 2);
             icon.setPadding(pad, pad, pad, pad);
-            icon.setImageDrawable(
-                    FusionArtwork.createGlyphDrawable(FusionArtwork.GLYPH_SNOWFLAKE, 0xFF66C2FF));
+            icon.setImageDrawable(FusionArtwork.getCardIconDrawable(ctx));
         }
         if (!texts.isEmpty()) {
             TextView name = texts.get(0);

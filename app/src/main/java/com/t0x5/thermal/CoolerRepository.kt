@@ -1,10 +1,7 @@
 package com.t0x5.thermal
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -143,8 +140,8 @@ internal object CoolerRepository {
                             CoolerSample(
                                 now,
                                 status.coldTempC,
-                                readCpuTemp(),
-                                readBatteryTemp(),
+                                CoolerTemps.readCpuTemp(),
+                                CoolerTemps.readBatteryTemp(appContext),
                             )
                         history = CoolerHistory.prune(history + sample, now)
                         lastSampleMs = now
@@ -259,39 +256,6 @@ internal object CoolerRepository {
         if (loaded.size != pruned.size) {
             ioScope.launch { runCatching { writeHistory(pruned) } }
         }
-    }
-
-    private fun readCpuTemp(): Float? {
-        val zones =
-            File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }
-                ?: return null
-        for (zone in zones) {
-            val type =
-                runCatching { File(zone, "type").readText().trim() }.getOrNull() ?: continue
-            if (!type.contains("cpu", true) &&
-                !type.contains("soc", true) &&
-                !type.contains("tsens", true) &&
-                !type.contains("ap", true)
-            ) {
-                continue
-            }
-            val raw =
-                runCatching { File(zone, "temp").readText().trim().toInt() }.getOrNull()
-                    ?: continue
-            if (raw > 0) return raw / 1000f
-        }
-        return null
-    }
-
-    @SuppressLint("UnspecifiedRegisterReceiverFlag")
-    private fun readBatteryTemp(): Float? {
-        val ctx = appContext ?: return null
-        val intent =
-            runCatching {
-                ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            }.getOrNull() ?: return null
-        val tenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-        return if (tenths > 0) tenths / 10f else null
     }
 
     private fun persistSample(sample: CoolerSample, all: List<CoolerSample>) {

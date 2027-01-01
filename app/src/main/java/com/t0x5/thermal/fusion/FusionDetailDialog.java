@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -19,6 +20,7 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -33,12 +35,14 @@ import java.util.Locale;
 public final class FusionDetailDialog {
     private static final int COLOR_BLUE = 0xFF2074FF;
     private static int colorCard = 0xFF1B1F27;
+    private static int colorCardEnd = 0xFF141820;
     private static int colorChip = 0x24FFFFFF;
     private static int colorText = 0xF2FFFFFF;
     private static int colorDim = 0xB8FFFFFF;
     private static int colorSection = 0x99FFFFFF;
     private static int colorSmall = 0xCCFFFFFF;
     private static int colorStroke = 0x33FFFFFF;
+    private static boolean darkTheme = false;
 
     private static final String[] SMART_NAMES = {"静音", "标准", "极寒"};
     private static final String[] FIXED_NAMES = {"节能", "强劲", "极强"};
@@ -58,6 +62,8 @@ public final class FusionDetailDialog {
         FrameLayout overlay;
         TextView titleView;
         TextView subtitleView;
+        TextView tempView;
+        TextView metaView;
         TextView[] smartChips = new TextView[3];
         TextView[] fixedChips = new TextView[3];
         TextView expertValueView;
@@ -108,7 +114,9 @@ public final class FusionDetailDialog {
                                 & Configuration.UI_MODE_NIGHT_MASK)
                         == Configuration.UI_MODE_NIGHT_YES;
         if (dark) {
+            darkTheme = true;
             colorCard = 0xFF1B1F27;
+            colorCardEnd = 0xFF141820;
             colorChip = 0x24FFFFFF;
             colorText = 0xF2FFFFFF;
             colorDim = 0xB8FFFFFF;
@@ -116,7 +124,9 @@ public final class FusionDetailDialog {
             colorSmall = 0xCCFFFFFF;
             colorStroke = 0x33FFFFFF;
         } else {
+            darkTheme = false;
             colorCard = 0xFFF7F8FA;
+            colorCardEnd = 0xFFFFFFFF;
             colorChip = 0xFFE9ECF2;
             colorText = 0xFF1B1F27;
             colorDim = 0xFF5A6473;
@@ -203,7 +213,7 @@ public final class FusionDetailDialog {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setPadding(dp(context, 20), dp(context, 20), dp(context, 20), dp(context, 20));
-        card.setBackground(roundRect(colorCard, 28f, 1f, colorStroke));
+        card.setBackground(cardGradient(28f));
         scroll.addView(card, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -237,36 +247,81 @@ public final class FusionDetailDialog {
         card.addView(subtitle);
         h.subtitleView = subtitle;
 
+        LinearLayout heroCard = new LinearLayout(context);
+        heroCard.setOrientation(LinearLayout.HORIZONTAL);
+        heroCard.setGravity(Gravity.CENTER_VERTICAL);
+        heroCard.setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12));
+        heroCard.setBackground(roundRect(colorChip, 20f, 0f, 0));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLp.topMargin = dp(context, 10);
+        card.addView(heroCard, heroLp);
+
+        ImageView heroImage = new ImageView(context);
+        LinearLayout.LayoutParams heroImageLp =
+                new LinearLayout.LayoutParams(dp(context, 64), dp(context, 64));
+        heroImage.setLayoutParams(heroImageLp);
+        heroImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        heroImage.setPadding(dp(context, 2), dp(context, 2), dp(context, 2), dp(context, 2));
+        try {
+            heroImage.setImageBitmap(FusionArtwork.getHeroBitmap(context));
+        } catch (Throwable ignored) {
+        }
+        heroCard.addView(heroImage);
+
+        LinearLayout heroText = new LinearLayout(context);
+        heroText.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams heroTextLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        heroTextLp.leftMargin = dp(context, 12);
+        heroCard.addView(heroText, heroTextLp);
+
+        TextView tempView = new TextView(context);
+        tempView.setText("—");
+        tempView.setTextColor(colorText);
+        tempView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        tempView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heroText.addView(tempView);
+        h.tempView = tempView;
+
+        TextView metaView = new TextView(context);
+        metaView.setText("未连接");
+        metaView.setTextColor(colorDim);
+        metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        metaView.setPadding(0, dp(context, 2), 0, 0);
+        heroText.addView(metaView);
+        h.metaView = metaView;
+
         // Smart presets
         card.addView(sectionLabel(context, "智能变频"));
-        LinearLayout smartRow = chipRow(context);
+        LinearLayout smartRow = segmentGroup(context);
         for (int i = 0; i < SMART_NAMES.length; i++) {
             final int index = i;
-            TextView chip = chip(context, SMART_NAMES[i]);
+            TextView chip = segmentChip(context, SMART_NAMES[i]);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     h.client.applySmart(index);
                 }
             });
-            smartRow.addView(chip, chipParams());
+            smartRow.addView(chip, segmentParams());
             h.smartChips[i] = chip;
         }
         card.addView(smartRow);
 
         // Fixed power presets
         card.addView(sectionLabel(context, "固定功率"));
-        LinearLayout fixedRow = chipRow(context);
+        LinearLayout fixedRow = segmentGroup(context);
         for (int i = 0; i < FIXED_NAMES.length; i++) {
             final int index = i;
-            TextView chip = chip(context, FIXED_NAMES[i]);
+            TextView chip = segmentChip(context, FIXED_NAMES[i]);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     h.client.applyFixed(index);
                 }
             });
-            fixedRow.addView(chip, chipParams());
+            fixedRow.addView(chip, segmentParams());
             h.fixedChips[i] = chip;
         }
         card.addView(fixedRow);
@@ -300,6 +355,7 @@ public final class FusionDetailDialog {
         });
         expertCard.addView(targetBar);
         h.targetBar = targetBar;
+        styleSeekBar(targetBar);
         TextView windLabel = smallLabel(context, "风扇上限 5000 RPM");
         expertCard.addView(windLabel);
         SeekBar windBar = new SeekBar(context);
@@ -323,7 +379,10 @@ public final class FusionDetailDialog {
         });
         expertCard.addView(windBar);
         h.windBar = windBar;
+        styleSeekBar(windBar);
         TextView applyExpert = chip(context, "应用专家模式");
+        applyExpert.setBackground(roundRect(COLOR_BLUE, 14f, 0f, 0));
+        applyExpert.setTextColor(0xFFFFFFFF);
         applyExpert.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -407,6 +466,7 @@ public final class FusionDetailDialog {
         card.addView(brightnessRow);
         h.brightnessValueView = brightnessLabel;
         h.brightnessBar = brightnessBar;
+        styleSeekBar(brightnessBar);
 
         // Timer
         card.addView(sectionLabel(context, "定时关机"));
@@ -561,23 +621,30 @@ public final class FusionDetailDialog {
         String name = s.displayName != null && !s.displayName.isEmpty() ? s.displayName : "飞智散热器";
         h.titleView.setText(name);
         if (s.isConnected() && s.hasTelemetry) {
-            h.subtitleView.setText(String.format(Locale.US, "❄ %.1f°C · %d RPM · %s",
-                    s.coldTempC, s.rpm, s.runModeLabel()));
+            h.subtitleView.setText("已连接");
+            h.tempView.setText(String.format(Locale.US, "%.1f°C", s.coldTempC));
+            h.metaView.setText(String.format(Locale.US, "%d RPM · %s", s.rpm, s.runModeLabel()));
         } else if (s.isConnected()) {
-            h.subtitleView.setText("已连接 · 正在同步温度与转速...");
+            h.subtitleView.setText("已连接");
+            h.tempView.setText("—");
+            h.metaView.setText("正在同步温度与转速...");
         } else if (s.isConnectingOrScanning()) {
-            h.subtitleView.setText("正在连接散热器...");
+            h.subtitleView.setText("正在连接...");
+            h.tempView.setText("—");
+            h.metaView.setText("正在连接散热器...");
         } else {
-            h.subtitleView.setText("未连接 · 点击连接");
+            h.subtitleView.setText("未连接");
+            h.tempView.setText("—");
+            h.metaView.setText("点击下方按钮连接散热器");
         }
 
         boolean connected = s.isConnected();
         for (int i = 0; i < h.smartChips.length; i++) {
-            styleChip(h.smartChips[i],
+            styleSegmentChip(h.smartChips[i],
                     connected && !s.freezeMode && s.runMode == 0 && s.smartPreset == i);
         }
         for (int i = 0; i < h.fixedChips.length; i++) {
-            styleChip(h.fixedChips[i],
+            styleSegmentChip(h.fixedChips[i],
                     connected && !s.freezeMode && s.runMode == 1 && s.fixedPreset == i);
         }
         if (!h.draggingTarget && s.runMode == 3) {
@@ -618,6 +685,46 @@ public final class FusionDetailDialog {
         if (view == null) return;
         view.setBackground(roundRect(selected ? COLOR_BLUE : colorChip, 14f, 0f, 0));
         view.setTextColor(selected ? 0xFFFFFFFF : colorDim);
+    }
+
+    private static void styleSegmentChip(TextView view, boolean selected) {
+        if (view == null) return;
+        view.setBackground(roundRect(selected ? COLOR_BLUE : 0x00000000, 14f, 0f, 0));
+        view.setTextColor(selected ? 0xFFFFFFFF : colorDim);
+    }
+
+    private static LinearLayout segmentGroup(Context context) {
+        LinearLayout group = new LinearLayout(context);
+        group.setOrientation(LinearLayout.HORIZONTAL);
+        group.setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3));
+        group.setBackground(roundRect(colorChip, 18f, 0f, 0));
+        return group;
+    }
+
+    private static TextView segmentChip(Context context, String text) {
+        TextView tv = new TextView(context);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextColor(colorDim);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8));
+        return tv;
+    }
+
+    private static LinearLayout.LayoutParams segmentParams() {
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        lp.leftMargin = 2;
+        lp.rightMargin = 2;
+        return lp;
+    }
+
+    private static void styleSeekBar(SeekBar bar) {
+        if (bar == null) return;
+        bar.setProgressTintList(ColorStateList.valueOf(COLOR_BLUE));
+        bar.setThumbTintList(ColorStateList.valueOf(COLOR_BLUE));
+        bar.setProgressBackgroundTintList(
+                ColorStateList.valueOf(darkTheme ? 0x33FFFFFF : 0xFFD6DBE3));
     }
 
     private static LinearLayout chipRow(Context context) {
@@ -674,6 +781,16 @@ public final class FusionDetailDialog {
         d.setColor(color);
         d.setCornerRadius(radiusDp * 3f);
         if (strokeDp > 0) d.setStroke((int) (strokeDp * 3f), strokeColor);
+        return d;
+    }
+
+    private static GradientDrawable cardGradient(float radiusDp) {
+        GradientDrawable d =
+                new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {colorCard, colorCardEnd});
+        d.setCornerRadius(radiusDp * 3f);
+        d.setStroke(3, colorStroke);
         return d;
     }
 

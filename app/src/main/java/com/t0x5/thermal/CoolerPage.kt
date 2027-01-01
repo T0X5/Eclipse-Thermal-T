@@ -161,7 +161,9 @@ internal fun CoolerPage(back: () -> Unit) {
     var nameDraft by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) {
-            cpuTemp = withContext(Dispatchers.IO) { readCpuTemp() }
+            cpuTemp = withContext(Dispatchers.IO) { CoolerTemps.readCpuTemp() }
+            batteryTemp =
+                withContext(Dispatchers.IO) { CoolerTemps.readBatteryTemp(ctx) } ?: batteryTemp
             delay(2000)
         }
     }
@@ -863,34 +865,13 @@ private fun CoolerTimerCard(state: CoolerState) {
 private fun CoolerTemperatureCard(state: CoolerState) {
     val c = MaterialTheme.colorScheme
     var windowHours by remember { mutableIntStateOf(2) }
-    var series by remember { mutableIntStateOf(0) }
     val now = System.currentTimeMillis()
     val windowMs = windowHours * 60L * 60L * 1000L
     val windowData = CoolerHistory.window(state.temperatureHistory, now, windowMs)
-    val chartSamples = CoolerHistory.decimate(windowData, 160)
-    val points =
-        chartSamples.mapNotNull { sample ->
-            val value =
-                when (series) {
-                    0 -> sample.tempC
-                    1 -> sample.cpuC
-                    else -> sample.batteryC
-                }
-            if (value == null) null else sample.timeMs to value
-        }
-    val seriesName =
-        when (series) {
-            0 -> "冷面温度"
-            1 -> "CPU 温度"
-            else -> "电池温度"
-        }
-    val seriesColor =
-        when (series) {
-            0 -> Color(0xFF38BDF8)
-            1 -> Color(0xFFFB923C)
-            else -> Color(0xFF34D399)
-        }
-    val latest = state.temperatureHistory.lastOrNull()
+    val chartSamples = CoolerHistory.decimate(windowData, 140)
+    val coldPoints = chartSamples.map { it.timeMs to it.tempC }
+    val cpuPoints = chartSamples.mapNotNull { s -> s.cpuC?.let { s.timeMs to it } }
+    val batteryPoints = chartSamples.mapNotNull { s -> s.batteryC?.let { s.timeMs to it } }
     Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),
@@ -905,28 +886,18 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                         color = c.onSurface,
                     )
                     Text(
-                        if (points.size > 1) "$seriesName · ${CoolerHistory.label(windowHours)}"
-                        else "连接散热器后开始记录",
+                        "冷面 / CPU / 电池 · ${CoolerHistory.label(windowHours)}",
                         fontSize = 12.sp,
                         color = c.onSurfaceVariant,
                     )
                 }
-                points.lastOrNull()?.let {
+                state.temperatureHistory.lastOrNull()?.let {
                     Text(
-                        String.format(java.util.Locale.US, "%.1f°C", it.second),
+                        String.format(java.util.Locale.US, "%.1f°C", it.tempC),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = c.onSurface,
                     )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("冷面", "CPU", "电池").forEachIndexed { index, label ->
-                    CoolerPresetButton(
-                        name = label,
-                        selected = series == index,
-                        enabled = true,
-                    ) { series = index }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -938,85 +909,41 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                     ) { windowHours = hours }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CoolerTempLegend("冷面", latest?.tempC, Color(0xFF38BDF8), Modifier.weight(1f))
-                CoolerTempLegend("CPU", latest?.cpuC, Color(0xFFFB923C), Modifier.weight(1f))
-                CoolerTempLegend("电池", latest?.batteryC, Color(0xFF34D399), Modifier.weight(1f))
-            }
+            CoolerSeriesChart("冷面", Color(0xFF38BDF8), coldPoints, now, windowMs)
+            CoolerSeriesChart("CPU", Color(0xFFFB923C), cpuPoints, now, windowMs)
+            CoolerSeriesChart("电池", Color(0xFF34D399), batteryPoints, now, windowMs)
+        }
+    }
+}
+
+@Composable
+private fun CoolerSeriesChart(
+    label: String,
+    color: Color,
+    points: List<Pair<Long, Float>>,
+    now: Long,
+    windowMs: Long,
+) {
+    val c = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).background(color, CircleShape))
+            Spacer(Modifier.width(5.dp))
+            Text(
+                label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.onSurface,
+            )
+            Spacer(Modifier.weight(1f))
             if (points.size > 1) {
                 val minV = points.minOf { it.second }
                 val maxV = points.maxOf { it.second }
-                val lo = floor(minV - 0.5f)
-                val hi = ceil(maxV + 0.5f).coerceAtLeast(lo + 1f)
-                val startMs = now - windowMs
-                Canvas(Modifier.fillMaxWidth().height(130.dp)) {
-                    val w = size.width
-                    val h = size.height
-                    val span = (hi - lo).coerceAtLeast(0.1f)
-                    fun x(ms: Long) =
-                        w * ((ms - startMs).toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
-                    fun y(v: Float) = h - h * ((v - lo) / span).coerceIn(0f, 1f)
-                    for (k in 0..2) {
-                        val gy = h * k / 2f
-                        drawLine(
-                            c.onSurfaceVariant.copy(alpha = .12f),
-                            Offset(0f, gy),
-                            Offset(w, gy),
-                            1.dp.toPx(),
-                        )
-                    }
-                    fun drawSegment(from: Int, to: Int) {
-                        if (to <= from) return
-                        val line =
-                            Path().apply {
-                                moveTo(x(points[from].first), y(points[from].second))
-                                for (i in from + 1..to) lineTo(x(points[i].first), y(points[i].second))
-                            }
-                        val fill =
-                            Path().apply {
-                                moveTo(x(points[from].first), h)
-                                lineTo(x(points[from].first), y(points[from].second))
-                                for (i in from + 1..to) lineTo(x(points[i].first), y(points[i].second))
-                                lineTo(x(points[to].first), h)
-                                close()
-                            }
-                        drawPath(
-                            fill,
-                            Brush.verticalGradient(
-                                listOf(seriesColor.copy(alpha = .26f), Color.Transparent),
-                                startY = 0f,
-                                endY = h,
-                            ),
-                        )
-                        drawPath(
-                            line,
-                            seriesColor,
-                            style =
-                                Stroke(
-                                    width = 2.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round,
-                                ),
-                        )
-                    }
-                    var segmentStart = 0
-                    for (i in 1 until points.size) {
-                        if (points[i].first - points[i - 1].first > CoolerHistory.GAP_MS) {
-                            drawSegment(segmentStart, i - 1)
-                            segmentStart = i
-                        }
-                    }
-                    drawSegment(segmentStart, points.lastIndex)
-                    drawCircle(
-                        seriesColor,
-                        3.dp.toPx(),
-                        Offset(x(points.last().first), y(points.last().second)),
-                    )
-                }
                 Text(
                     String.format(
                         java.util.Locale.US,
-                        "最低 %.1f°C · 最高 %.1f°C · 每 10 秒记录",
+                        "%.1f°C  %.1f~%.1f",
+                        points.last().second,
                         minV,
                         maxV,
                     ),
@@ -1024,38 +951,79 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                     color = c.onSurfaceVariant,
                 )
             } else {
-                Text(
-                    "暂无足够${seriesName}数据，连接后会每 10 秒记录一次并保留 24 小时",
-                    fontSize = 12.sp,
-                    color = c.onSurfaceVariant,
-                )
+                Text("暂无数据", fontSize = 11.sp, color = c.onSurfaceVariant)
             }
         }
-    }
-}
-
-@Composable
-private fun CoolerTempLegend(
-    label: String,
-    value: Float?,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    val c = MaterialTheme.colorScheme
-    Row(
-        modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(Modifier.size(7.dp).background(color, CircleShape))
-        Column {
-            Text(label, fontSize = 11.sp, color = c.onSurfaceVariant)
-            Text(
-                value?.let { String.format(java.util.Locale.US, "%.1f°C", it) } ?: "—",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = c.onSurface,
-            )
+        if (points.size > 1) {
+            val minV = points.minOf { it.second }
+            val maxV = points.maxOf { it.second }
+            val lo = floor(minV - 0.5f)
+            val hi = ceil(maxV + 0.5f).coerceAtLeast(lo + 1f)
+            val startMs = now - windowMs
+            Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+                val w = size.width
+                val h = size.height
+                val span = (hi - lo).coerceAtLeast(0.1f)
+                fun x(ms: Long) =
+                    w * ((ms - startMs).toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
+                fun y(v: Float) = h - h * ((v - lo) / span).coerceIn(0f, 1f)
+                for (k in 0..1) {
+                    val gy = h * k
+                    drawLine(
+                        c.onSurfaceVariant.copy(alpha = .10f),
+                        Offset(0f, gy),
+                        Offset(w, gy),
+                        1.dp.toPx(),
+                    )
+                }
+                fun drawSegment(from: Int, to: Int) {
+                    if (to <= from) return
+                    val line =
+                        Path().apply {
+                            moveTo(x(points[from].first), y(points[from].second))
+                            for (i in from + 1..to) lineTo(x(points[i].first), y(points[i].second))
+                        }
+                    val fill =
+                        Path().apply {
+                            moveTo(x(points[from].first), h)
+                            lineTo(x(points[from].first), y(points[from].second))
+                            for (i in from + 1..to) lineTo(x(points[i].first), y(points[i].second))
+                            lineTo(x(points[to].first), h)
+                            close()
+                        }
+                    drawPath(
+                        fill,
+                        Brush.verticalGradient(
+                            listOf(color.copy(alpha = .22f), Color.Transparent),
+                            startY = 0f,
+                            endY = h,
+                        ),
+                    )
+                    drawPath(
+                        line,
+                        color,
+                        style =
+                            Stroke(
+                                width = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                    )
+                }
+                var segmentStart = 0
+                for (i in 1 until points.size) {
+                    if (points[i].first - points[i - 1].first > CoolerHistory.GAP_MS) {
+                        drawSegment(segmentStart, i - 1)
+                        segmentStart = i
+                    }
+                }
+                drawSegment(segmentStart, points.lastIndex)
+                drawCircle(
+                    color,
+                    2.5.dp.toPx(),
+                    Offset(x(points.last().first), y(points.last().second)),
+                )
+            }
         }
     }
 }
@@ -1075,32 +1043,10 @@ private fun CoolerFusionCard() {
                 color = c.onSurface,
             )
             Text(
-                "本应用已内置 LSPosed 模块：在 LSPosed 中启用「定制温控T」并勾选作用域「小米互联通信服务」（com.milink.service），重启该服务后打开融合设备中心即可看到散热器卡片与控制弹窗，长按卡片可设为常用显示。首次使用请先在本应用授权蓝牙并连接一次。",
+                "本应用已内置 LSPosed 模块：在 LSPosed 中启用「定制温控T」并勾选作用域「小米互联通信服务」（com.milink.service），重启该服务后打开融合设备中心即可看到散热器卡片与控制弹窗，长按卡片可设为常用显示（显示在融合中心「常用的设备」区）。系统控制中心的设备小组件由其他系统组件管理，当前无法注入。首次使用请先在本应用授权蓝牙并连接一次。",
                 fontSize = 12.sp,
                 color = c.onSurfaceVariant,
             )
         }
     }
-}
-
-private fun readCpuTemp(): Float? {
-    val zones =
-        java.io.File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }
-            ?: return null
-    for (zone in zones) {
-        val type =
-            runCatching { java.io.File(zone, "type").readText().trim() }.getOrNull() ?: continue
-        if (!type.contains("cpu", true) &&
-            !type.contains("soc", true) &&
-            !type.contains("tsens", true) &&
-            !type.contains("ap", true)
-        ) {
-            continue
-        }
-        val raw =
-            runCatching { java.io.File(zone, "temp").readText().trim().toInt() }.getOrNull()
-                ?: continue
-        if (raw > 0) return raw / 1000f
-    }
-    return null
 }
