@@ -1,14 +1,22 @@
 package com.t0x5.thermal.fusion;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -24,10 +32,13 @@ import java.util.Locale;
  */
 public final class FusionDetailDialog {
     private static final int COLOR_BLUE = 0xFF2074FF;
-    private static final int COLOR_CARD = 0xF21B1F27;
-    private static final int COLOR_CHIP = 0x24FFFFFF;
-    private static final int COLOR_TEXT = 0xF2FFFFFF;
-    private static final int COLOR_DIM = 0xB8FFFFFF;
+    private static int colorCard = 0xFF1B1F27;
+    private static int colorChip = 0x24FFFFFF;
+    private static int colorText = 0xF2FFFFFF;
+    private static int colorDim = 0xB8FFFFFF;
+    private static int colorSection = 0x99FFFFFF;
+    private static int colorSmall = 0xCCFFFFFF;
+    private static int colorStroke = 0x33FFFFFF;
 
     private static final String[] SMART_NAMES = {"静音", "标准", "极寒"};
     private static final String[] FIXED_NAMES = {"节能", "强劲", "极强"};
@@ -37,7 +48,7 @@ public final class FusionDetailDialog {
     };
     private static final int[] TIMER_MINUTES = {15, 30, 60, 90, 120};
 
-    private static FrameLayout activeOverlay;
+    private static Dialog activeDialog;
     private static Holder activeHolder;
 
     private static final class Holder {
@@ -67,24 +78,79 @@ public final class FusionDetailDialog {
         boolean timerRepeat = false;
     }
 
+    private static final class MaxHeightScrollView extends ScrollView {
+        int maxHeight;
+
+        MaxHeightScrollView(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (maxHeight > 0) {
+                int mode = MeasureSpec.getMode(heightMeasureSpec);
+                int size = MeasureSpec.getSize(heightMeasureSpec);
+                if (mode == MeasureSpec.UNSPECIFIED || size > maxHeight) {
+                    heightMeasureSpec =
+                            MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
+                }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
+    }
+
     private FusionDetailDialog() {
     }
 
+    private static void applyTheme(Context context) {
+        boolean dark =
+                (context.getResources().getConfiguration().uiMode
+                                & Configuration.UI_MODE_NIGHT_MASK)
+                        == Configuration.UI_MODE_NIGHT_YES;
+        if (dark) {
+            colorCard = 0xFF1B1F27;
+            colorChip = 0x24FFFFFF;
+            colorText = 0xF2FFFFFF;
+            colorDim = 0xB8FFFFFF;
+            colorSection = 0x99FFFFFF;
+            colorSmall = 0xCCFFFFFF;
+            colorStroke = 0x33FFFFFF;
+        } else {
+            colorCard = 0xFFF7F8FA;
+            colorChip = 0xFFE9ECF2;
+            colorText = 0xFF1B1F27;
+            colorDim = 0xFF5A6473;
+            colorSection = 0xFF6B7280;
+            colorSmall = 0xFF4B5563;
+            colorStroke = 0x1A000000;
+        }
+    }
+
     public static boolean isShowing() {
-        return activeOverlay != null && activeOverlay.getParent() != null;
+        return activeDialog != null && activeDialog.isShowing();
     }
 
     public static void show(final Context context, final FusionBridgeClient client) {
         if (!(context instanceof Activity)) return;
         final Activity activity = (Activity) context;
-        final ViewGroup root = activity.findViewById(android.R.id.content);
-        if (root == null) return;
+        applyTheme(context);
 
         dismissImmediate();
 
         final Holder h = new Holder();
         h.context = context;
         h.client = client;
+
+        final Dialog dialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
+        Window dialogWindow = dialog.getWindow();
+        if (dialogWindow != null) {
+            dialogWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            dialogWindow.setDimAmount(0.55f);
+        }
 
         FrameLayout overlay = new FrameLayout(context);
         overlay.setLayoutParams(new FrameLayout.LayoutParams(
@@ -99,12 +165,15 @@ public final class FusionDetailDialog {
         });
         h.overlay = overlay;
 
-        ScrollView scroll = new ScrollView(context);
+        MaxHeightScrollView scroll = new MaxHeightScrollView(context);
+        scroll.maxHeight =
+                Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.82f);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setPadding(dp(context, 18), dp(context, 18), dp(context, 18), dp(context, 18));
         scroll.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
         scroll.setClickable(true);
         scroll.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -112,25 +181,57 @@ public final class FusionDetailDialog {
                 dismissAnimated();
             }
         });
+        overlay.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int top;
+                int bottom;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    top = insets.getInsets(WindowInsets.Type.statusBars()).top;
+                    bottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
+                } else {
+                    top = insets.getSystemWindowInsetTop();
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                scroll.setPadding(dp(context, 18), dp(context, 18) + top,
+                        dp(context, 18), dp(context, 18) + bottom);
+                return insets;
+            }
+        });
 
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setPadding(dp(context, 20), dp(context, 20), dp(context, 20), dp(context, 20));
-        card.setBackground(roundRect(COLOR_CARD, 28f, 1f, 0x33FFFFFF));
+        card.setBackground(roundRect(colorCard, 28f, 1f, colorStroke));
         scroll.addView(card, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        LinearLayout headerRow = new LinearLayout(context);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView title = new TextView(context);
         title.setText("飞智散热器");
-        title.setTextColor(COLOR_TEXT);
+        title.setTextColor(colorText);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        card.addView(title);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        headerRow.addView(title, titleLp);
+        TextView closeButton = chip(context, "关闭");
+        closeButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dismissAnimated();
+            }
+        });
+        headerRow.addView(closeButton);
+        card.addView(headerRow);
         h.titleView = title;
 
         TextView subtitle = new TextView(context);
-        subtitle.setTextColor(COLOR_DIM);
+        subtitle.setTextColor(colorDim);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         subtitle.setPadding(0, dp(context, 4), 0, dp(context, 2));
         card.addView(subtitle);
@@ -175,7 +276,7 @@ public final class FusionDetailDialog {
         LinearLayout expertCard = new LinearLayout(context);
         expertCard.setOrientation(LinearLayout.VERTICAL);
         expertCard.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 12));
-        expertCard.setBackground(roundRect(COLOR_CHIP, 16f, 0f, 0));
+        expertCard.setBackground(roundRect(colorChip, 16f, 0f, 0));
         TextView targetLabel = smallLabel(context, "目标温度 10℃");
         expertCard.addView(targetLabel);
         SeekBar targetBar = new SeekBar(context);
@@ -370,14 +471,42 @@ public final class FusionDetailDialog {
         h.connectButton = connect;
 
         overlay.addView(scroll);
-        activeOverlay = overlay;
+        dialog.setContentView(overlay, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(android.content.DialogInterface d) {
+                if (activeDialog == dialog) {
+                    activeDialog = null;
+                    activeHolder = null;
+                    try {
+                        client.setDialogVisible(false, context);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        });
+        activeDialog = dialog;
         activeHolder = h;
-        root.addView(overlay);
-        overlay.requestFocus();
-
         client.setDialogVisible(true, context);
         bind(h, client.getStateSnapshot());
         refreshTimerChips(h);
+        try {
+            dialog.show();
+            Window shownWindow = dialog.getWindow();
+            if (shownWindow != null) {
+                shownWindow.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT);
+            }
+            overlay.requestApplyInsets();
+        } catch (Throwable t) {
+            activeDialog = null;
+            activeHolder = null;
+            try {
+                client.setDialogVisible(false, context);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private abstract static class SimpleSeek implements SeekBar.OnSeekBarChangeListener {
@@ -398,7 +527,7 @@ public final class FusionDetailDialog {
     }
 
     public static void updateIfShowing(Context context, FusionState state) {
-        if (activeHolder != null && state != null) {
+        if (activeDialog != null && activeDialog.isShowing() && activeHolder != null && state != null) {
             bind(activeHolder, state);
         }
     }
@@ -409,13 +538,13 @@ public final class FusionDetailDialog {
 
     public static void dismissImmediate() {
         Holder h = activeHolder;
-        FrameLayout overlay = activeOverlay;
+        Dialog dialog = activeDialog;
         activeHolder = null;
-        activeOverlay = null;
-        if (overlay != null) {
+        activeDialog = null;
+        if (dialog != null) {
             try {
-                ViewGroup parent = (ViewGroup) overlay.getParent();
-                if (parent != null) parent.removeView(overlay);
+                dialog.setOnDismissListener(null);
+                dialog.dismiss();
             } catch (Throwable ignored) {
             }
         }
@@ -487,8 +616,8 @@ public final class FusionDetailDialog {
 
     private static void styleChip(TextView view, boolean selected) {
         if (view == null) return;
-        view.setBackground(roundRect(selected ? COLOR_BLUE : COLOR_CHIP, 14f, 0f, 0));
-        view.setTextColor(selected ? 0xFFFFFFFF : COLOR_DIM);
+        view.setBackground(roundRect(selected ? COLOR_BLUE : colorChip, 14f, 0f, 0));
+        view.setTextColor(selected ? 0xFFFFFFFF : colorDim);
     }
 
     private static LinearLayout chipRow(Context context) {
@@ -511,10 +640,10 @@ public final class FusionDetailDialog {
         TextView tv = new TextView(context);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tv.setTextColor(COLOR_DIM);
+        tv.setTextColor(colorDim);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(context, 14), dp(context, 9), dp(context, 14), dp(context, 9));
-        tv.setBackground(roundRect(COLOR_CHIP, 14f, 0f, 0));
+        tv.setBackground(roundRect(colorChip, 14f, 0f, 0));
         return tv;
     }
 
@@ -522,7 +651,7 @@ public final class FusionDetailDialog {
         TextView tv = new TextView(context);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setTextColor(0x99FFFFFF);
+        tv.setTextColor(colorSection);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(context, 16);
@@ -535,7 +664,7 @@ public final class FusionDetailDialog {
         TextView tv = new TextView(context);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        tv.setTextColor(0xCCFFFFFF);
+        tv.setTextColor(colorSmall);
         tv.setPadding(0, dp(context, 6), 0, 0);
         return tv;
     }

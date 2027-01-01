@@ -863,10 +863,34 @@ private fun CoolerTimerCard(state: CoolerState) {
 private fun CoolerTemperatureCard(state: CoolerState) {
     val c = MaterialTheme.colorScheme
     var windowHours by remember { mutableIntStateOf(2) }
+    var series by remember { mutableIntStateOf(0) }
     val now = System.currentTimeMillis()
     val windowMs = windowHours * 60L * 60L * 1000L
     val windowData = CoolerHistory.window(state.temperatureHistory, now, windowMs)
-    val points = CoolerHistory.decimate(windowData, 160)
+    val chartSamples = CoolerHistory.decimate(windowData, 160)
+    val points =
+        chartSamples.mapNotNull { sample ->
+            val value =
+                when (series) {
+                    0 -> sample.tempC
+                    1 -> sample.cpuC
+                    else -> sample.batteryC
+                }
+            if (value == null) null else sample.timeMs to value
+        }
+    val seriesName =
+        when (series) {
+            0 -> "冷面温度"
+            1 -> "CPU 温度"
+            else -> "电池温度"
+        }
+    val seriesColor =
+        when (series) {
+            0 -> Color(0xFF38BDF8)
+            1 -> Color(0xFFFB923C)
+            else -> Color(0xFF34D399)
+        }
+    val latest = state.temperatureHistory.lastOrNull()
     Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainer) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),
@@ -881,22 +905,28 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                         color = c.onSurface,
                     )
                     Text(
-                        if (windowData.size > 1) {
-                            "冷面温度 · ${CoolerHistory.label(windowHours)}"
-                        } else {
-                            "连接散热器后开始记录"
-                        },
+                        if (points.size > 1) "$seriesName · ${CoolerHistory.label(windowHours)}"
+                        else "连接散热器后开始记录",
                         fontSize = 12.sp,
                         color = c.onSurfaceVariant,
                     )
                 }
-                windowData.lastOrNull()?.let {
+                points.lastOrNull()?.let {
                     Text(
-                        String.format(java.util.Locale.US, "%.1f°C", it.tempC),
+                        String.format(java.util.Locale.US, "%.1f°C", it.second),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = c.onSurface,
                     )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("冷面", "CPU", "电池").forEachIndexed { index, label ->
+                    CoolerPresetButton(
+                        name = label,
+                        selected = series == index,
+                        enabled = true,
+                    ) { series = index }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -905,14 +935,17 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                         name = CoolerHistory.label(hours),
                         selected = windowHours == hours,
                         enabled = true,
-                    ) {
-                        windowHours = hours
-                    }
+                    ) { windowHours = hours }
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CoolerTempLegend("冷面", latest?.tempC, Color(0xFF38BDF8), Modifier.weight(1f))
+                CoolerTempLegend("CPU", latest?.cpuC, Color(0xFFFB923C), Modifier.weight(1f))
+                CoolerTempLegend("电池", latest?.batteryC, Color(0xFF34D399), Modifier.weight(1f))
+            }
             if (points.size > 1) {
-                val minV = points.minOf { it.tempC }
-                val maxV = points.maxOf { it.tempC }
+                val minV = points.minOf { it.second }
+                val maxV = points.maxOf { it.second }
                 val lo = floor(minV - 0.5f)
                 val hi = ceil(maxV + 0.5f).coerceAtLeast(lo + 1f)
                 val startMs = now - windowMs
@@ -920,8 +953,8 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                     val w = size.width
                     val h = size.height
                     val span = (hi - lo).coerceAtLeast(0.1f)
-                    fun x(sample: CoolerSample) =
-                        w * ((sample.timeMs - startMs).toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
+                    fun x(ms: Long) =
+                        w * ((ms - startMs).toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
                     fun y(v: Float) = h - h * ((v - lo) / span).coerceIn(0f, 1f)
                     for (k in 0..2) {
                         val gy = h * k / 2f
@@ -936,31 +969,28 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                         if (to <= from) return
                         val line =
                             Path().apply {
-                                moveTo(x(points[from]), y(points[from].tempC))
-                                for (i in from + 1..to) lineTo(x(points[i]), y(points[i].tempC))
+                                moveTo(x(points[from].first), y(points[from].second))
+                                for (i in from + 1..to) lineTo(x(points[i].first), y(points[i].second))
                             }
                         val fill =
                             Path().apply {
-                                moveTo(x(points[from]), h)
-                                lineTo(x(points[from]), y(points[from].tempC))
-                                for (i in from + 1..to) lineTo(x(points[i]), y(points[i].tempC))
-                                lineTo(x(points[to]), h)
+                                moveTo(x(points[from].first), h)
+                                lineTo(x(points[from].first), y(points[from].second))
+                                for (i in from + 1..to) lineTo(x(points[i].first), y(points[i].second))
+                                lineTo(x(points[to].first), h)
                                 close()
                             }
                         drawPath(
                             fill,
                             Brush.verticalGradient(
-                                listOf(
-                                    Color(0xFF38BDF8).copy(alpha = .26f),
-                                    Color.Transparent,
-                                ),
+                                listOf(seriesColor.copy(alpha = .26f), Color.Transparent),
                                 startY = 0f,
                                 endY = h,
                             ),
                         )
                         drawPath(
                             line,
-                            Color(0xFF38BDF8),
+                            seriesColor,
                             style =
                                 Stroke(
                                     width = 2.dp.toPx(),
@@ -971,16 +1001,16 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                     }
                     var segmentStart = 0
                     for (i in 1 until points.size) {
-                        if (points[i].timeMs - points[i - 1].timeMs > CoolerHistory.GAP_MS) {
+                        if (points[i].first - points[i - 1].first > CoolerHistory.GAP_MS) {
                             drawSegment(segmentStart, i - 1)
                             segmentStart = i
                         }
                     }
                     drawSegment(segmentStart, points.lastIndex)
                     drawCircle(
-                        Color(0xFF38BDF8),
+                        seriesColor,
                         3.dp.toPx(),
-                        Offset(x(points.last()), y(points.last().tempC)),
+                        Offset(x(points.last().first), y(points.last().second)),
                     )
                 }
                 Text(
@@ -995,11 +1025,37 @@ private fun CoolerTemperatureCard(state: CoolerState) {
                 )
             } else {
                 Text(
-                    "暂无足够温度数据，连接后会每 10 秒记录一次并保留 24 小时",
+                    "暂无足够${seriesName}数据，连接后会每 10 秒记录一次并保留 24 小时",
                     fontSize = 12.sp,
                     color = c.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CoolerTempLegend(
+    label: String,
+    value: Float?,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.size(7.dp).background(color, CircleShape))
+        Column {
+            Text(label, fontSize = 11.sp, color = c.onSurfaceVariant)
+            Text(
+                value?.let { String.format(java.util.Locale.US, "%.1f°C", it) } ?: "—",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = c.onSurface,
+            )
         }
     }
 }
@@ -1019,7 +1075,7 @@ private fun CoolerFusionCard() {
                 color = c.onSurface,
             )
             Text(
-                "本应用已内置 LSPosed 模块：在 LSPosed 中启用「定制温控T」并勾选作用域「小米互联通信服务」（com.milink.service），重启该服务后打开融合设备中心即可看到散热器卡片与控制弹窗。首次使用请先在本应用授权蓝牙并连接一次。",
+                "本应用已内置 LSPosed 模块：在 LSPosed 中启用「定制温控T」并勾选作用域「小米互联通信服务」（com.milink.service），重启该服务后打开融合设备中心即可看到散热器卡片与控制弹窗，长按卡片可设为常用显示。首次使用请先在本应用授权蓝牙并连接一次。",
                 fontSize = 12.sp,
                 color = c.onSurfaceVariant,
             )

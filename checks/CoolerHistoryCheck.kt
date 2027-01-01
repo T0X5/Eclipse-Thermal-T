@@ -31,6 +31,16 @@ fun main() {
 
     val round = CoolerHistory.parseLine(CoolerHistory.encode(CoolerSample(12345L, -3.5f)))
     assertEq("encode/parse roundtrip", round, CoolerSample(12345L, -3.5f))
+    val round3 =
+        CoolerHistory.parseLine(
+            CoolerHistory.encode(CoolerSample(12345L, -3.5f, 38.25f, 32.5f))
+        )
+    assertEq("encode/parse CPU+battery roundtrip", round3, CoolerSample(12345L, -3.5f, 38.25f, 32.5f))
+    assertEq(
+        "legacy two-field line",
+        CoolerHistory.parseLine("12345,-3.5"),
+        CoolerSample(12345L, -3.5f),
+    )
     assertEq("invalid line", CoolerHistory.parseLine("garbage"), null)
     assertEq("label", CoolerHistory.label(10), "近 10 小时")
     println("OK: cooler history prune/window/decimate/persist codec")

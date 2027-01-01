@@ -1,7 +1,10 @@
 package com.t0x5.thermal.fusion;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
+import android.content.SharedPreferences;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
@@ -12,8 +15,10 @@ import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
@@ -44,6 +49,7 @@ public final class FusionCenterHook {
     private static final int TAG_IS_B9X = 0x7B900001;
     private static final int TAG_ORIG_BG = 0x7B900002;
     private static final int TAG_IDS_CACHE = 0x7B900003;
+    private static final int TAG_IS_B8X_PIN = 0x7B900004;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Object HOOK_LOCK = new Object();
@@ -68,10 +74,15 @@ public final class FusionCenterHook {
 
     private static volatile Class<?> hookedNearbyAdapterClass;
     private static volatile Class<?> hookedWrapperClass;
+    private static volatile Class<?> hookedPinAdapterClass;
 
     private static volatile boolean listenerRegistered = false;
     private static volatile boolean loggedFirstBind = false;
     private static volatile boolean b9xCardShown = false;
+    private static volatile boolean b9xPinned = false;
+    private static volatile boolean pinPrefsLoaded = false;
+    private static volatile boolean pinBindReady = false;
+    private static volatile int pinRealCount = -1;
 
     private FusionCenterHook() {
     }
@@ -157,6 +168,9 @@ public final class FusionCenterHook {
                             refreshNearbySectionStructure();
                         } else if (b9xCardShown) {
                             refreshB9xCardItem();
+                        }
+                        if (b9xPinned) {
+                            refreshPinAdapterItem();
                         }
                     }
                 });
@@ -298,6 +312,17 @@ public final class FusionCenterHook {
 
         if (pinAdapter != null) {
             activePinAdapterRef = new WeakReference<>(pinAdapter);
+            Context rootCtx = rootLayout instanceof View ? ((View) rootLayout).getContext() : null;
+            loadPinned(rootCtx);
+            synchronized (HOOK_LOCK) {
+                if (hookedPinAdapterClass != pinAdapter.getClass()) {
+                    hookedPinAdapterClass = pinAdapter.getClass();
+                    installPinAdapterHooks(pinAdapter.getClass());
+                }
+            }
+            if (b9xPinned) {
+                refreshPinAdapterItem();
+            }
         }
         if (nearbyHeader != null) {
             activeNearbyHeaderRef = new WeakReference<>(nearbyHeader);
@@ -453,6 +478,232 @@ public final class FusionCenterHook {
                 + " listField=" + nearbyListField.getName());
     }
 
+    private static SharedPreferences fusionPrefs(Context ctx) {
+        return ctx.getApplicationContext()
+                .getSharedPreferences("thermal_fusion", Context.MODE_PRIVATE);
+    }
+
+    private static void loadPinned(Context ctx) {
+        if (ctx == null || pinPrefsLoaded) return;
+        pinPrefsLoaded = true;
+        try {
+            b9xPinned = fusionPrefs(ctx).getBoolean("b8x_pinned", false);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void setPinned(Context ctx, boolean pinned) {
+        if (ctx != null) {
+            try {
+                fusionPrefs(ctx).edit().putBoolean("b8x_pinned", pinned).apply();
+            } catch (Throwable ignored) {
+            }
+        }
+        b9xPinned = pinned;
+    }
+
+    private static void installPinAdapterHooks(Class<?> adapterClass) {
+        Class<?> bindClass = findDeclaringClass(adapterClass, "onBindViewHolder");
+        if (bindClass == null) {
+            XposedBridge.log("[ThermalFusion] pinAdapter has no declared onBindViewHolder; skip pin injection");
+            return;
+        }
+        try {
+            hookHierarchyMethod(adapterClass, "getItemCount", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.thisObject != getRef(activePinAdapterRef)) return;
+                    Object res = param.getResult();
+                    if (!(res instanceof Integer)) return;
+                    int base = (Integer) res;
+                    pinRealCount = base;
+                    if (b9xPinned && b9xCardShown && pinBindReady) {
+                        param.setResult(base + 1);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log("[ThermalFusion] pinAdapter getItemCount hook failed: " + t);
+        }
+        try {
+            hookHierarchyMethod(adapterClass, "getItemViewType", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.thisObject != getRef(activePinAdapterRef)) return;
+                    if (!b9xPinned || !b9xCardShown || !pinBindReady || pinRealCount < 0) return;
+                    int pos = (Integer) param.args[0];
+                    if (pos >= pinRealCount) param.setResult(0);
+                }
+            }, int.class);
+        } catch (Throwable ignored) {
+        }
+        try {
+            XposedBridge.hookAllMethods(bindClass, "onBindViewHolder", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.thisObject != getRef(activePinAdapterRef)) return;
+                    if (param.args == null || param.args.length < 2
+                            || !(param.args[1] instanceof Integer)) {
+                        return;
+                    }
+                    if (param.args.length == 3 && (param.args[2] instanceof List)
+                            && ((List<?>) param.args[2]).isEmpty()) {
+                        return;
+                    }
+                    int pos = (Integer) param.args[1];
+                    Object holder = param.args[0];
+                    View itemView;
+                    try {
+                        itemView = (View) XposedHelpers.getObjectField(holder, "itemView");
+                    } catch (Throwable t) {
+                        return;
+                    }
+                    if (itemView == null) return;
+                    if (b9xPinned && b9xCardShown && pinRealCount >= 0 && pos == pinRealCount) {
+                        bindPinCard(itemView);
+                        param.setResult(null);
+                    }
+                }
+            });
+            pinBindReady = true;
+        } catch (Throwable t) {
+            pinBindReady = false;
+            XposedBridge.log("[ThermalFusion] pinAdapter bind hook failed: " + t);
+        }
+        XposedBridge.log("[ThermalFusion] Dynamic pinAdapter hooked: " + adapterClass.getName());
+    }
+
+    private static Class<?> findDeclaringClass(Class<?> cls, String name) {
+        Class<?> c = cls;
+        while (c != null && c != Object.class) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (m.getName().equals(name)) return c;
+            }
+            c = c.getSuperclass();
+        }
+        return null;
+    }
+
+    private static void bindPinCard(final View itemView) {
+        final Context ctx = itemView.getContext();
+        final FusionBridgeClient ble = FusionBridgeClient.get();
+        final FusionState state = ble.getStateSnapshot();
+        loadPinned(ctx);
+        itemView.setTag(TAG_IS_B8X_PIN, Boolean.TRUE);
+        itemView.setClickable(true);
+        itemView.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Activity act = activeActivityRef != null ? activeActivityRef.get() : null;
+                FusionDetailDialog.show(act != null ? act : ctx, ble);
+            }
+        });
+        itemView.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                showCardMenu(ctx);
+                return true;
+            }
+        });
+
+        List<ImageView> images = new ArrayList<>();
+        List<TextView> texts = new ArrayList<>();
+        collectViews(itemView, images, texts);
+        if (!images.isEmpty()) {
+            ImageView icon = images.get(0);
+            int bestArea = -1;
+            for (ImageView iv : images) {
+                ViewGroup.LayoutParams lp = iv.getLayoutParams();
+                int area = lp != null ? lp.width * lp.height : 0;
+                if (area > bestArea) {
+                    bestArea = area;
+                    icon = iv;
+                }
+            }
+            icon.setVisibility(View.VISIBLE);
+            icon.clearColorFilter();
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int pad = FusionArtwork.dp(ctx, 10);
+            icon.setPadding(pad, pad, pad, pad);
+            icon.setImageDrawable(
+                    FusionArtwork.createGlyphDrawable(FusionArtwork.GLYPH_SNOWFLAKE, 0xFF66C2FF));
+        }
+        if (!texts.isEmpty()) {
+            TextView name = texts.get(0);
+            name.setVisibility(View.VISIBLE);
+            name.setText(state.displayName != null && !state.displayName.isEmpty()
+                    ? state.displayName : "Flydigi B8X");
+            for (int i = 1; i < texts.size(); i++) {
+                TextView tv = texts.get(i);
+                if (i == 1 && state.isConnected() && state.hasTelemetry) {
+                    tv.setVisibility(View.VISIBLE);
+                    tv.setText(String.format(Locale.US, "%.1f°C", state.coldTempC));
+                } else {
+                    tv.setVisibility(View.GONE);
+                }
+            }
+        }
+    }
+
+    private static void collectViews(View view, List<ImageView> images, List<TextView> texts) {
+        if (view instanceof ImageView) {
+            images.add((ImageView) view);
+        } else if (view instanceof TextView) {
+            texts.add((TextView) view);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectViews(group.getChildAt(i), images, texts);
+            }
+        }
+    }
+
+    private static void refreshPinAdapterItem() {
+        Object pinAdapter = getRef(activePinAdapterRef);
+        if (pinAdapter == null) return;
+        try {
+            XposedHelpers.callMethod(pinAdapter, "notifyDataSetChanged");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void showCardMenu(final Context ctx) {
+        loadPinned(ctx);
+        Activity act = activeActivityRef != null ? activeActivityRef.get() : null;
+        Context dialogCtx = act != null ? act : ctx;
+        final boolean pinned = b9xPinned;
+        String[] items = new String[] {
+                pinned ? "取消常用显示" : "设为常用显示",
+                "打开定制温控T"
+        };
+        FusionState state = FusionBridgeClient.get().getStateSnapshot();
+        String title = state.displayName != null && !state.displayName.isEmpty()
+                ? state.displayName : "Flydigi B8X";
+        try {
+            new AlertDialog.Builder(dialogCtx)
+                    .setTitle(title)
+                    .setItems(items, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            if (which == 0) {
+                                boolean next = !pinned;
+                                setPinned(ctx, next);
+                                refreshNearbySectionStructure();
+                                refreshPinAdapterItem();
+                                Toast.makeText(ctx, next ? "已设为常用显示" : "已取消常用显示",
+                                        Toast.LENGTH_SHORT).show();
+                            } else {
+                                FusionDetailDialog.launchFlydigiApp(ctx);
+                            }
+                        }
+                    })
+                    .show();
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
     private static void installVisibleWrapperHooks(Class<?> wrapperClass) {
         if (wrapperVisibleField == null) {
             for (Field f : wrapperClass.getDeclaredFields()) {
@@ -601,6 +852,12 @@ public final class FusionCenterHook {
         } else if (nearbyAdapter != null) {
             try {
                 XposedHelpers.callMethod(nearbyAdapter, "notifyDataSetChanged");
+            } catch (Throwable ignored) {
+            }
+        }
+        if (pinAdapter != null) {
+            try {
+                XposedHelpers.callMethod(pinAdapter, "notifyDataSetChanged");
             } catch (Throwable ignored) {
             }
         }
@@ -830,7 +1087,7 @@ public final class FusionCenterHook {
         itemView.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
-                FusionDetailDialog.launchFlydigiApp(ctx);
+                showCardMenu(ctx);
                 return true;
             }
         });

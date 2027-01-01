@@ -1,7 +1,12 @@
 package com.t0x5.thermal
 
-/** One timestamped cold-plate temperature sample. */
-data class CoolerSample(val timeMs: Long, val tempC: Float)
+/** One timestamped temperature sample (cold plate + host CPU / battery). */
+data class CoolerSample(
+    val timeMs: Long,
+    val tempC: Float,
+    val cpuC: Float? = null,
+    val batteryC: Float? = null,
+)
 
 /** Pure helpers for the persisted cooler temperature history. */
 object CoolerHistory {
@@ -33,15 +38,28 @@ object CoolerHistory {
         return out
     }
 
-    fun encode(sample: CoolerSample): String = "${sample.timeMs},${sample.tempC}"
+    fun encode(sample: CoolerSample): String =
+        "${sample.timeMs},${sample.tempC},${sample.cpuC ?: ""},${sample.batteryC ?: ""}"
 
     fun parseLine(line: String): CoolerSample? {
         val parts = line.trim().split(',')
-        if (parts.size != 2) return null
+        if (parts.size != 2 && parts.size != 4) return null
         val time = parts[0].toLongOrNull() ?: return null
         val temp = parts[1].toFloatOrNull() ?: return null
         if (!temp.isFinite()) return null
-        return CoolerSample(time, temp)
+        val cpu =
+            if (parts.size == 4 && parts[2].isNotBlank()) {
+                parts[2].toFloatOrNull()?.takeIf { it.isFinite() } ?: return null
+            } else {
+                null
+            }
+        val battery =
+            if (parts.size == 4 && parts[3].isNotBlank()) {
+                parts[3].toFloatOrNull()?.takeIf { it.isFinite() } ?: return null
+            } else {
+                null
+            }
+        return CoolerSample(time, temp, cpu, battery)
     }
 
     fun label(hours: Int): String = "近 $hours 小时"
