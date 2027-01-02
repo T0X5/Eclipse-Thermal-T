@@ -898,8 +898,10 @@ public final class FusionDetailDialog {
         Holder h = activeHolder;
         FusionState viewState = state;
         if (h.optimisticState != null) {
-            if (SystemClock.uptimeMillis() >= h.optimisticUntil
-                    || optimisticSettled(h.optimisticState, state)) {
+            boolean expired = SystemClock.uptimeMillis() >= h.optimisticUntil;
+            boolean disconnectedNow = state.connState == FusionState.ConnState.DISCONNECTED
+                    && h.optimisticState.connState != FusionState.ConnState.DISCONNECTED;
+            if (expired || disconnectedNow) {
                 h.optimisticState = null;
             } else {
                 viewState = mergeOptimistic(state, h.optimisticState);
@@ -910,7 +912,9 @@ public final class FusionDetailDialog {
 
     private static void applyOptimistic(Holder h, FusionState preview) {
         h.optimisticState = preview.copy();
-        h.optimisticUntil = SystemClock.uptimeMillis() + 2000L;
+        // Keep the optimistic view long enough to outlast a lagging BLE status frame
+        // or an old queryLed reply that still carries the pre-command LED state.
+        h.optimisticUntil = SystemClock.uptimeMillis() + 2500L;
         safeBind(h, preview);
     }
 
@@ -920,21 +924,6 @@ public final class FusionDetailDialog {
         } catch (Throwable t) {
             Log.w(TAG, "bind failed: " + t);
         }
-    }
-
-    private static boolean optimisticSettled(FusionState opt, FusionState incoming) {
-        return opt.connState == incoming.connState
-                && opt.freezeMode == incoming.freezeMode
-                && opt.runMode == incoming.runMode
-                && opt.smartPreset == incoming.smartPreset
-                && opt.fixedPreset == incoming.fixedPreset
-                && opt.ledEnabled == incoming.ledEnabled
-                && opt.ledMode == incoming.ledMode
-                && opt.timedOn == incoming.timedOn
-                && opt.timedRepeat == incoming.timedRepeat
-                && opt.countdown == incoming.countdown
-                && opt.targetTemp == incoming.targetTemp
-                && opt.windLevel == incoming.windLevel;
     }
 
     private static FusionState mergeOptimistic(FusionState incoming, FusionState opt) {
