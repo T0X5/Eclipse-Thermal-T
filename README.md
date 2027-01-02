@@ -1,49 +1,79 @@
 <div align="center">
 
-<img src="assets/icon.png" width="180" height="180" alt="定制温控图标">
+<img src="assets/icon.png" width="160" height="160" alt="定制温控T图标">
 
-<h1><b>定制温控T</b></h1>
+<h1>定制温控T</h1>
 
-### 面向小米与 REDMI 设备的独立温控加解密修改编辑应用
+<p><b>小米 / REDMI Root 温控管理 × 飞智散热器控制 × 融合设备中心面板</b></p>
+<p>基于 <a href="https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android">Eclipse-Thermal-Android</a> 独立二开 · 当前已同步上游 <code>v1.2.2</code></p>
 
-[![Stars][stars-badge]][stars-url]
-[![Release][release-badge]][release-url]
-[![Downloads][download-badge]][download-url]
-[![License][license-badge]][license-url]
-[![Kotlin][kotlin-badge]][kotlin-url]
-[![Rust][rust-badge]][rust-url]
+[![Release](https://img.shields.io/github/v/release/T0X5/Eclipse-Thermal-T?style=for-the-badge&logo=android&label=Release&color=2074FF)][release-url]
+[![Downloads](https://img.shields.io/github/downloads/T0X5/Eclipse-Thermal-T/total?style=for-the-badge&logo=github&label=%E4%B8%8B%E8%BD%BD)][download-url]
+[![CI](https://img.shields.io/github/actions/workflow/status/T0X5/Eclipse-Thermal-T/ci.yml?branch=main&style=for-the-badge&label=CI)][ci-url]
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge)](LICENSE)
+
+[release-url]: https://github.com/T0X5/Eclipse-Thermal-T/releases
+[download-url]: https://github.com/T0X5/Eclipse-Thermal-T/releases
+[ci-url]: https://github.com/T0X5/Eclipse-Thermal-T/actions/workflows/ci.yml
 
 </div>
 
-[stars-badge]: https://img.shields.io/github/stars/T0X5/Eclipse-Thermal-T?style=for-the-badge&logo=github
-[stars-url]: https://github.com/T0X5/Eclipse-Thermal-T
-[release-badge]: https://img.shields.io/github/v/release/T0X5/Eclipse-Thermal-T?style=for-the-badge&logo=android&label=Release
-[release-url]: https://github.com/T0X5/Eclipse-Thermal-T/releases
-[download-badge]: https://img.shields.io/github/downloads/T0X5/Eclipse-Thermal-T/total?style=for-the-badge&logo=download
-[download-url]: https://github.com/T0X5/Eclipse-Thermal-T/releases
-[license-badge]: https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge
-[license-url]: LICENSE
-[kotlin-badge]: https://img.shields.io/badge/UI-Kotlin%20%2B%20Compose-blue?style=for-the-badge&logo=kotlin
-[kotlin-url]: app
-[rust-badge]: https://img.shields.io/badge/Core-Rust-orange?style=for-the-badge&logo=rust
-[rust-url]: core
+---
 
 ## **简介**
 
-> 面向小米与 REDMI 设备的独立 Root 温控工具：读取、解密、修改、编辑并应用配置，无需刷入模块。
+**定制温控T** 是面向小米与 REDMI 设备的 Root 温控工具：读取、解密、修改、编辑并应用 `mi_thermald` 配置，**无需刷入温控模块**；同时内置飞智蓝牙散热器控制与 HyperOS 融合设备中心扩展。界面基于 Kotlin + Jetpack Compose（MIUIX / MD3E 双风格），底层核心由 Rust 编写。
 
-`定制温控T`基于 Kotlin、Jetpack Compose 与 Rust，提供原生界面和配置处理能力。
+> [!NOTE]
+> 本仓库由 **T0X5** 二开维护，遵循 GPL-3.0 开源，原作者为 [Asphyxia（苏疫杆菌）](https://github.com/Asphyxia-QAQ)。包名 `com.t0x5.thermal`、独立签名，可与上游「定制温控」并存安装（同一时刻请只用一个应用管理温控）。
 
-> 本仓库是 [Asphyxia-QAQ/Eclipse-Thermal-Android](https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android)（基线已同步至 `v1.2.2`）的独立二开分支，由 **T0X5** 维护，采用 GPL-3.0 开源。
->
-> 二开基线改动：
-> - 独立包名 `com.t0x5.thermal`、应用名「定制温控T」，与上游签名互不冲突（可并存安装，但请勿同时用两个应用管理温控；Root 权限需单独授权给「定制温控T」）。
-> - 更新检查**仅手动触发**（不再在启动时自动检查）：本仓库优先读取 Releases，尚无 Release 时回退读取 `main` 分支的版本号；发现更新时统一前往 GitHub Releases 下载页（已发布走对应 Release 页面并附带 APK，未发布回退 Releases 列表页，不再打开提交历史）；另提供「检查上游更新」读取 [Asphyxia-QAQ/Eclipse-Thermal-Android](https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android) 的 Release/主分支版本并与当前版本比较；移除上游 QQ 群入口；关于页保留原作者署名并新增二开维护者信息。
-> - 版本号跟随上游基线，二开后缀标在尾部：`v<上游版本>-t0x5.v<二开版本>`（当前 `v1.2.2-t0x5.v0.24`）。二开版本区分大小版本：小版本递增 `v0.2 → v0.3`，大版本用 `v1`、`v1.1` 这种；旧 `t0x5.N` 按 `v0.N` 兼容比较，`t0x5.vN` 视为 `vN` 大版本。上游发布新版本时同步基线并递增二开版本；本仓更新检查在两个二开版本间按后缀二开序号（`v0.x`/`v1`）优先比较（前缀仅跟随上游标签，上游从 `v1.2.12` 切到 `v1.2.2` 也不影响升级判断）；上游检查只比较版本前缀是否与上游最新版本一致，一致时提示「已同步上游」，不一致时提示上游最新版本并跳转上游 Release 页面，不显示「领先上游」。已同步上游 `v1.2.2`（新增「禁止温控降亮度」、系统配置锁定联动亮度覆盖文件、`roxmltree` 校验与回滚保护等）。
-> - 编辑器保存写入系统目录时，若内容确有变化会自动重启 `mi_thermald` 立即生效；内容未变化时幂等跳过写入和重启（仅写本地模板仍不重启）。
-> - 回归脚本对齐当前模式切换安全拦截规则，并内置合成测试数据生成器与 GitHub Actions CI。
-> - 首页电池卡片加入随电量变化的流动水波背景：液位随充放电缓慢升降；配色按电量从红→橙→黄→黄绿→绿连续渐变，充电时仍沿电量色带并叠加加速波浪、约 8 秒一圈的清晰斜向扫光、上升气泡与电池闪电胶囊脉动，充满后停止充电动画，显示电量/充电状态；水面随重力感应上下左右晃动（左右倾斜液面、前后倾斜液位与波幅、晃动时波浪加速）并让图标带视差；卡片加顶部玻璃高光、渐变描边与浪尖柔光，状态与电量胶囊统一描边并内置电量电池图形，温度单位降级显示，当前模式以模式色标签呈现。四个温控模式块按档位使用不同配色、图标徽章与强度条，其中「丧心病狂」使用大红色配色与原版火箭图标。
-> - 新增飞智蓝牙散热器（工具与设置 → 飞智散热器，当前协议适配 B8X）：扫描附近飞智设备并列出名称/MAC/信号强度，手动选择后连接（GATT FFE0/FFE1/FFE4），不自动连接；实时显示冷面/热面/CPU/电池温度、转速与制冷/风扇档位，支持智能变频（静音/标准/极寒）、固定功率（节能/强劲/极强）、专家模式与 30W 超频体验；新增灯光（总开关、流光/渐变/呼吸/切换/常亮/多色旋转/跳动/智能灯效、亮度）、定时关机（15–120 分钟、仅本次/重复、剩余倒计时）与近 15 分钟/10/24 小时冷面/CPU/电池温度历史曲线（每 10 秒记录、保留 24 小时并持久化，三条曲线合并为一张共享时间轴与温度轴的综合图，带平滑曲线、分段降采样、断连段虚线桥接、取整温度刻度、横轴时间刻度、渐变面积与可点选显隐的图例；CPU 温度读取 cpu-* 核心区并排除 trip 跳变点，电池优先 kernel battery 热区；B8X 不支持 B9X 的 9 点自由曲线）；名称取自设备广播（`Flydigi B8X` → `B8X`），支持自定义重命名，便于后续适配其他型号。可开启「实时活动」前台通知：通知栏/锁屏显示名称、温度、转速与模式，断开时提供「连接」按钮，连接时提供断开/模式/超频按钮与按转速百分比显示的真实进度条（在 1 Hz 状态帧间平滑插值）；实时活动开关默认开启并持久化：连接后自动启动/恢复前台通知，未连接约 2 分钟后仅停止通知但保留开启状态，下次连接自动恢复（Android 16 Live Updates，旧系统降级为普通常驻通知），并在需要时引导申请通知权限。本应用同时内置 LSPosed 模块：在 LSPosed 启用「定制温控T」并勾选作用域「小米互联通信服务」（`com.milink.service`）后，融合设备中心会显示飞智散热器卡片与原生控制弹窗（智能变频/固定功率/专家模式/超频体验/灯光/定时关机/连接管理），卡片按钮切换超频，长按卡片可设为/取消常用显示（显示在融合中心「常用的设备」区）或打开本应用，详情弹窗按 b9x-fusion 样式重做为融合中心内嵌毛玻璃浮层：HyperOS MaterialUtils/BlurUtils 玻璃材质（不可用时降级为半透明渐变圆角卡片）、背景视图树淡出、Folme 弹簧动效（降级为属性动画）、散热器主视觉与冰蓝光晕、主开关胶囊、带图标的分段散热模式胶囊、智能/固定子胶囊、专家模式胶囊滑条、RGB 三态胶囊与「更多设置」折叠区（全部灯效/亮度滑条/定时关机/连接管理），并适配状态栏与导航栏高度；操作采用乐观更新与命令后立即回读状态，并保留约 2.5 秒乐观状态覆盖滞后的 BLE 状态帧/旧 queryLed 回包以避免模式/灯效切换闪现回弹（同样修复专家模式偶发退出），分段胶囊使用滑移指示块、主开关徽标颜色/图标过渡、胶囊滑条填充动画与按压缩放反馈；BLE 仍由本应用单例持有，融合卡片通过 Binder 桥接服务读取状态并下发命令。融合卡片 Hook/图标代码移植并适配自 Rainpomelo/b9x-fusion（MITNC-1.1，见 `licenses/MITNC-1.1.txt`）。系统控制中心的设备小组件由 SystemUI/米家数据源渲染，当前模块作用域仅 `com.milink.service`，无法把 B8X 注入该小组件。协议实现参考开源项目 LAmireuxP/cooler-overclock（MIT）与 Rainpomelo/b9x-fusion。
+### 二开亮点速览
+
+| 模块 | 说明 |
+| --- | --- |
+| **温控核心与防降亮度** | 完整同步上游 `v1.2.2`：新增「禁止温控降亮度」（工具 → 配置管理）、配置锁定联动亮度覆盖文件、`roxmltree` XML 结构校验与异常回滚；四种二开模式与安全切换拦截保留。 |
+| **飞智散热器控制** | 工具与设置 → 飞智散热器：适配 **飞智 B8X**，支持模式/功率调节、30W 超频体验、RGB 灯效与亮度、定时关机、冷面/CPU/电池三合一温度曲线与实时活动通知。 |
+| **融合设备中心面板** | 内置 LSPosed 模块，在 HyperOS 融合设备中心注入散热器卡片与原生毛玻璃控制弹窗（移植适配自 b9x-fusion 视觉风格），支持长按设为「常用的设备」。 |
+| **首页与视觉打磨** | 首页电池水波卡片（电量渐变、充电动画、重力感应晃动）、温控模式分档配色与强度条、沉浸式玻璃底栏与顶部磨砂遮罩。 |
+| **编辑器与生效策略** | 保存配置做幂等比对：内容未变不写入、不重启；实际写入系统温控配置后自动重启 `mi_thermald` 立即生效。 |
+| **版本与更新检查** | 前缀跟随上游、后缀为二开序号；仅手动检查更新，统一跳转 Releases 下载页，不显示「领先上游」。 |
+
+---
+
+### **版本号与更新规则**
+
+版本格式为 `v<上游版本>-t0x5.v<二开序号>`，当前版本 **`v1.2.2-t0x5.v0.24`**（`versionCode 261259`）：
+
+- **前缀跟随上游**：例如上游发布 `v1.2.2`，前缀即为 `v1.2.2`；它只是上游标签镜像，不代表数值大小单调（上游曾从 `v1.2.12` 切到 `v1.2.2`）。
+- **后缀是二开自己的版本**：小版本按 `v0.2 → v0.3` 递增，大版本升级用 `v1`（旧 `t0x5.N` 兼容视为 `v0.N`）。两个二开版本之间**优先比较后缀序号**判断新旧。
+- **本仓更新检查**：关于页手动点击「检查更新」，优先读取本仓 GitHub Releases 最新发布并跳转对应下载页（附带签名 APK），没有 Release 时回退读取 `main` 分支版本号；按钮统一进入 Releases 页面，不再打开提交记录。
+- **上游检查**：点击「检查上游更新」比较当前版本前缀是否与上游最新版本一致——一致提示「已同步上游最新版本」，不一致则展示上游最新版本并提供「前往上游下载」，**不显示「领先上游」**。
+
+---
+
+### **飞智散热器与融合设备中心**
+
+**1. App 内控制（工具与设置 → 飞智散热器）**
+
+- **连接与状态**：BLE 扫描附近飞智设备，显示名称 / MAC / 信号强度，手动选择后连接（GATT `FFE0`/`FFE1`/`FFE4`），不自动连接；支持自定义重命名（默认取广播名，如 `Flydigi B8X` → `B8X`）。
+- **制冷与超频**：实时显示冷面 / 热面 / 手机 CPU / 电池温度、风扇转速与档位；支持智能变频（静音 / 标准 / 极寒）、固定功率（节能 / 强劲 / 极强）、专家模式（目标温度 1–20℃、风扇上限 4000–5500 RPM）与 30W 超频体验（B8X 不支持 B9X 的 9 点自由曲线）。
+- **灯光与定时**：RGB 总开关与 8 种效果（智能灯效、流光、渐变、呼吸、切换、常亮、多色旋转、跳动），亮度 20–100%；定时关机支持 15 / 30 / 60 / 90 / 120 分钟、仅本次或重复、剩余时间显示。
+- **温度曲线**：每 10 秒记录、保留 24 小时并持久化；提供 **近 15 分钟 / 近 10 小时 / 近 24 小时** 切换，冷面（蓝）、CPU（橙）、电池（绿）画在同一张共享时间轴与温度轴的图中，支持图例点选显隐、平滑曲线、渐变面积、取整刻度与断连段虚线提示。CPU 温度读取 `cpu-*` 核心热区并过滤跳变点，电池优先内核 battery 热区。
+- **实时活动通知**：默认开启并记住开关——连接散热器后自动在通知栏/锁屏显示名称、温度、转速与快捷按钮（断开/模式/超频）及按转速比例平滑插值的进度条；未连接约 2 分钟后仅收起通知但保留开启状态，下次连接自动恢复（支持 Android 16 Live Updates，旧系统为普通前台通知）。
+
+**2. 融合设备中心扩展（LSPosed）**
+
+1. 安装本 APK 后，在 **LSPosed 管理器**中启用「定制温控T」模块。
+2. 勾选作用域 **「小米互联通信服务」**（包名 `com.milink.service`），强制停止并重新打开「小米互联通信服务」或重启手机。
+3. 首次使用前在本应用授予蓝牙权限并成功连接一次散热器。打开系统**融合设备中心**即可看到散热器卡片：点击打开控制弹窗，卡片按钮切换超频，长按可设为/取消「常用的设备」或打开本应用。
+
+融合中心内的详情弹窗采用原生内嵌毛玻璃浮层（反射调用 HyperOS `MaterialUtils` / `BlurUtils` 与 Folme 动效，不可用环境自动降级），包含主开关胶囊、分段模式胶囊与滑移指示块、专家参数滑条、RGB 三态胶囊和「更多设置」折叠区（全部灯效、亮度、定时、连接管理）。切换指令采用乐观更新并短时保持，避免设备回读延迟导致的闪回。蓝牙连接始终由本应用单例持有，融合卡片通过 Binder 桥接服务收发指令。
+
+> 系统「控制中心」的设备小组件由 SystemUI / 米家数据源渲染，本模块作用域仅为 `com.milink.service`，无法注入该小组件。
+
+协议与融合面板实现参考开源项目 [Rainpomelo/b9x-fusion](https://github.com/Rainpomelo/b9x-fusion)（MITNC-1.1，见 `licenses/MITNC-1.1.txt`）与 [LAmireuxP/cooler-overclock](https://github.com/LAmireuxP/cooler-overclock)（MIT）。
+
+---
 
 ## **四种模式**
 
