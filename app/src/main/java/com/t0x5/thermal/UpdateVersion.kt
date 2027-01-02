@@ -46,28 +46,39 @@ internal object UpdateVersion {
         return 0
     }
 
+    private fun compareForkSerial(rv: List<Int>, cv: List<Int>): Int {
+        val major = rv[0].compareTo(cv[0])
+        return if (major != 0) major else rv[1].compareTo(cv[1])
+    }
+
     /**
-     * True when remote is newer for this fork: base numeric parts first, then the fork version
-     * (`t0x5.v<major>.<minor>`, with legacy `t0x5.N` treated as `v0.N`).
-     * A plain upstream base (no suffix) at the same base is not newer than a fork build.
+     * True when remote is newer for this fork. Two fork builds (`t0x5...`) compare their own
+     * suffix serial first because the prefix only mirrors upstream's version label (upstream
+     * moved from v1.2.12 to v1.2.2). A plain upstream tag (no suffix) at the same base is not
+     * newer than a fork build.
      */
     fun newer(remote: String, current: String): Boolean {
-        val base = compareBase(remote, current)
-        if (base != 0) return base > 0
         val r = parse(remote).suffix
         val c = parse(current).suffix
         val rv = forkVersion(r)
         val cv = forkVersion(c)
+        if (rv != null && cv != null) {
+            val serialCmp = compareForkSerial(rv, cv)
+            return if (serialCmp != 0) serialCmp > 0 else compareBase(remote, current) > 0
+        }
+        val base = compareBase(remote, current)
+        if (base != 0) return base > 0
         return when {
-            rv != null && cv != null -> {
-                val major = rv[0].compareTo(cv[0])
-                if (major != 0) major > 0 else rv[1] > cv[1]
-            }
+            rv != null && cv == null && c == null -> true
             r == null -> false
             c == null -> true
             else -> r > c
         }
     }
+
+    /** Whether two versions carry the exact same upstream base prefix (e.g. 1.2.2). */
+    fun sameBase(remote: String, current: String): Boolean =
+        parse(remote).base == parse(current).base
 
     /** Normalized upstream base, e.g. `v1.2.12` for `v1.2.12-t0x5.v1`. */
     fun base(version: String): String = "v" + parse(version).base.joinToString(".")

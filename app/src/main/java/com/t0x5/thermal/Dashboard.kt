@@ -12,6 +12,14 @@ import org.json.JSONObject
 // 仅在生成规则变化时递增，独立于 APK 版本。
 private const val TEMPLATE_REVISION = 1
 
+internal class BrightnessConfig(data: JSONObject?) {
+    val enabled = data?.optBoolean("enabled") == true
+    val hasOriginal = data?.optBoolean("hasOriginal") == true
+    val count = data?.optInt("count") ?: 0
+    val error = data?.optString("error")?.takeIf { it.isNotBlank() }
+        ?: if (count <= 0) "未读取到温控亮度配置" else null
+}
+
 class Dashboard(app: Application) : AndroidViewModel(app) {
     val api = Api(app)
     var marketName by mutableStateOf("${Build.BRAND} · ${Build.DEVICE.uppercase()}")
@@ -161,8 +169,39 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         showTemplateUpdate = false
     }
 
-    var needsRestore by mutableStateOf(false)
+    private var thermalNeedsRestore by mutableStateOf(false)
+    val needsRestore get() = thermalNeedsRestore || thermalBrightness.enabled
+
+    internal var thermalBrightness by mutableStateOf(BrightnessConfig(null))
         private set
+
+    internal fun setThermalBrightness(enable: Boolean) {
+        if (!linked || conflict || thermalBrightness.error != null || enable == thermalBrightness.enabled) return
+        work {
+            val state = try {
+                val result = api.call("setThermalBrightness", JSONObject().put("enabled", enable)) as JSONObject
+                BrightnessConfig(result).also {
+                    check(it.error == null && it.enabled == enable) { "未确认亮度配置，请刷新检查" }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                try {
+                    refresh()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    thermalBrightness = BrightnessConfig(null)
+                }
+                throw e
+            }
+            thermalBrightness = state
+            message = when {
+                enable -> "已修改 ${state.count} 处亮度上限，请重启手机"
+                else -> "已移除亮度覆盖，请重启手机"
+            }
+        }
+    }
 
     var locked by mutableStateOf(false)
     var busy by mutableStateOf(false)
@@ -204,7 +243,7 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         val gaps = data.getJSONArray("missingTemplates")
         val nextMissing = List(gaps.length()) { gaps.getString(it) }
         val nextLocked = data.getBoolean("locked")
-        val nextNeedsRestore = data.getBoolean("needsRestore")
+        val nextNeedsRestore = data.getBoolean("thermalNeedsRestore")
         val nextMode = data.getString("mode")
         val nextEdited = data.optBoolean("edited") && (nextReady || nextMode == "factory")
         val seen = prefs.getStringSet("missingNotice", emptySet()).orEmpty()
@@ -223,7 +262,8 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
         templateUpdate = nextTemplateUpdate
         showTemplateUpdate = nextShowNotice
         locked = nextLocked
-        needsRestore = nextNeedsRestore
+        thermalBrightness = BrightnessConfig(data.optJSONObject("thermalBrightness"))
+        thermalNeedsRestore = nextNeedsRestore
         mode = nextMode
         api.mode = nextMode
         edited = nextEdited
@@ -271,6 +311,7 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
     fun apply(id: String) {
         if (!linked || conflict || busy || id !in modeNames || !gate.begin(id, mode, needsRestore))
             return
+        val restoreBrightness = id == "official" && thermalBrightness.enabled
         switchingTo = id
         message = ""
         work {
@@ -287,7 +328,11 @@ class Dashboard(app: Application) : AndroidViewModel(app) {
                 acceptStatus(status)
                 check(service == "running") { "已写入，但服务未确认运行，请刷新检查" }
                 success = true
-                message = if (id == "official") "已恢复官方温控并解除锁定" else "已切换至 ${modeNames[id]}"
+                message = when {
+                    restoreBrightness -> "已恢复官方温控并移除亮度覆盖，请重启手机"
+                    id == "official" -> "已恢复官方温控并解除锁定"
+                    else -> "已切换至 ${modeNames[id]}"
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

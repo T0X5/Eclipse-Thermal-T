@@ -119,15 +119,10 @@ class AppUpdates(private val scope: CoroutineScope) {
                         latestVersion(upstreamReleases, upstreamVersionUrl)
                     } ?: error("no upstream version found")
                 val shown = UpdateVersion.display(remote.version)
-                val cmp = UpdateVersion.compareBase(remote.version, BuildConfig.VERSION_NAME)
-                when {
-                    cmp > 0 -> upstreamAvailable = shown
-                    cmp == 0 ->
-                        upstreamFeedback =
-                            "上游最新版本 $shown，当前版本 ${BuildConfig.VERSION_NAME} 已同步上游"
-                    else ->
-                        upstreamFeedback =
-                            "上游最新版本 $shown，当前版本 ${BuildConfig.VERSION_NAME} 已领先上游"
+                if (UpdateVersion.sameBase(remote.version, BuildConfig.VERSION_NAME)) {
+                    upstreamFeedback = "已同步上游最新版本 $shown（当前版本 ${BuildConfig.VERSION_NAME}）"
+                } else {
+                    upstreamAvailable = shown
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -182,16 +177,16 @@ internal fun ReleaseDialog(updates: AppUpdates) {
                 title = { Text("发现上游新版本 $upstreamTag") },
                 text = {
                     Text(
-                        "当前版本 ${BuildConfig.VERSION_NAME}（基于上游 ${UpdateVersion.base(BuildConfig.VERSION_NAME)}）。" +
-                            "上游仓库 Asphyxia-QAQ/Eclipse-Thermal-Android 已发布 $upstreamTag，可前往查看更新内容。"
+                        "当前版本 ${BuildConfig.VERSION_NAME}（前缀跟随上游 ${UpdateVersion.base(BuildConfig.VERSION_NAME)}）。" +
+                            "上游仓库 Asphyxia-QAQ/Eclipse-Thermal-Android 最新版本为 $upstreamTag，可前往上游 Release 页面查看或下载。"
                     )
                 },
                 dismissButton = { DialogCancel(updates::dismiss) { Text("稍后再说") } },
                 confirmButton = {
                     DialogConfirm({
                         updates.dismiss()
-                        openUrl(context, upstreamProjectUrl)
-                    }) { Text("前往查看") }
+                        openUrl(context, "$upstreamReleases/tag/$upstreamTag")
+                    }) { Text("前往上游下载") }
                 },
             )
         message != null ->

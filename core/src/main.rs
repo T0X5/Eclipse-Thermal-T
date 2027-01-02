@@ -1,5 +1,6 @@
 mod aes;
 mod apply;
+mod brightness;
 mod editor;
 mod frequency;
 mod rules;
