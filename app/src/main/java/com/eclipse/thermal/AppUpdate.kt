@@ -13,7 +13,13 @@ private val stable = Regex("[vV]?[0-9]+(?:\\.[0-9]+){1,3}")
 internal fun newerRelease(remote: String, current: String): Boolean {
     fun parts(tag: String): List<Int> {
         require(stable.matches(tag))
-        return tag.trimStart('v', 'V').split('.').map { it.toInt() }
+        val version = tag.trimStart('v', 'V')
+        // 已发布的 1.2.10、1.2.12 位于 1.2.0 与 1.2.2 之间。
+        return when (version) {
+            "1.2.10" -> listOf(1, 2, 1, 10)
+            "1.2.12" -> listOf(1, 2, 1, 12)
+            else -> version.split('.').map { it.toInt() }
+        }
     }
     val a = parts(remote)
     val b = parts(current)

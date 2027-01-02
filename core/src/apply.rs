@@ -124,6 +124,7 @@ fn matches_factory(dir: &Path) -> bool {
 
 fn restore_official(root: &Path, dir: &Path) -> Result<(), String> {
     storage::protect(false)?;
+    crate::brightness::restore()?;
     storage::replace(&root.join("thermal_lock"), b"0\n", 0o600)?;
     for entry in entries(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;

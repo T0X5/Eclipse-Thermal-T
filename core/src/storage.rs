@@ -34,6 +34,15 @@ pub fn command(cmd: &str, args: &[&str], paths: &[PathBuf]) -> Result<(), String
 }
 
 pub fn replace(path: &Path, data: &[u8], mode: u32) -> Result<(), String> {
+    replace_prepared(path, data, mode, |_, _| Ok(()))
+}
+
+pub fn replace_prepared(
+    path: &Path,
+    data: &[u8],
+    mode: u32,
+    prepare: impl FnOnce(&Path, &fs::File) -> std::io::Result<()>,
+) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     if path.is_symlink() {
         return Err(format!("拒绝覆盖链接 {}", path.display()));
@@ -54,6 +63,7 @@ pub fn replace(path: &Path, data: &[u8], mode: u32) -> Result<(), String> {
     let result = (|| -> std::io::Result<()> {
         f.write_all(data)?;
         f.set_permissions(fs::Permissions::from_mode(mode))?;
+        prepare(&tmp, &f)?;
         drop(f);
         fs::rename(&tmp, path)
     })();
@@ -84,9 +94,16 @@ pub fn managed(dir: &Path) -> Result<Vec<PathBuf>, String> {
 
 pub fn protect(locked: bool) -> Result<(), String> {
     let dir = PathBuf::from(crate::apply::config_dir());
-    let mut paths = managed(&dir)?;
+    protect_files(locked, true, &dir)
+}
+
+fn protect_files(locked: bool, display: bool, dir: &Path) -> Result<(), String> {
+    let mut paths = managed(dir)?;
+    if display {
+        if let Some(path) = crate::brightness::managed_path()? { paths.push(path); }
+    }
     if !locked {
-        paths.push(dir);
+        paths.push(dir.to_path_buf());
         paths.push(crate::apply::thermal_dir().into());
     }
     command("chattr", &[if locked { "+i" } else { "-i" }], &paths)
@@ -172,19 +189,17 @@ pub fn with_unlocked<T>(
     write: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     let locked = effective_lock(preference(root)?)?;
-    if let Err(e) = protect(false) {
-        return if locked {
-            restore_lock(true, Err(e))
-        } else {
-            Err(e)
-        };
-    }
-    let result = write();
+    let dir = PathBuf::from(crate::apply::config_dir());
+    let result = protect_files(false, false, &dir).and_then(|_| write());
     if locked {
-        restore_lock(true, result)
-    } else {
-        result
+        if let Err(e) = protect_files(true, false, &dir) {
+            return Err(match result {
+                Ok(_) => format!("重新锁定失败：{e}"),
+                Err(reason) => format!("{reason}；重新锁定失败：{e}"),
+            });
+        }
     }
+    result
 }
 
 #[cfg(test)]

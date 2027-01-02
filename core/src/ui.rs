@@ -199,9 +199,15 @@ impl Context {
                             .is_ok_and(|a| fs::read(self.sys.join(f)).is_ok_and(|b| a == b))
                     })
             });
-        Ok(
-            json!({"needsRestore":locked || !apply::empty(&self.sys)?,"locked":locked,"ready":ready,"missingTemplates":self.missing_templates(),"device":self.device,"mode":mode,"edited":edited}),
-        )
+        let brightness = crate::brightness::status();
+        let thermal_restore = locked || !apply::empty(&self.sys)?;
+        Ok(json!({
+            "needsRestore": thermal_restore || brightness["enabled"] == true,
+            "thermalNeedsRestore": thermal_restore,
+            "locked": locked, "ready": ready, "missingTemplates": self.missing_templates(),
+            "device": self.device, "mode": mode, "edited": edited,
+            "thermalBrightness": brightness,
+        }))
     }
     fn lock(&self, change: Option<bool>) -> Res<Value> {
         let pref = self.root.join("thermal_lock");
@@ -488,6 +494,10 @@ impl Context {
         }
         match op {
             "status" => self.status(),
+            "setThermalBrightness" => crate::brightness::set(
+                &self.root,
+                q["enabled"].as_bool().ok_or("未指定亮度开关状态")?,
+            ),
             "fillTemplates" => self.fill_templates(s(q, "stage")),
             "removeChargeControl" => self.remove_charge_control(),
             "hardware" => Ok(frequency::hardware()),

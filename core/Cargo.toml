@@ -1,6 +1,6 @@
 [package]
 name = "eclipse"
-version = "1.2.12"
+version = "1.2.2"
 edition = "2021"
 description = "小米温控管理核心"
 license = "GPL-3.0-or-later"
@@ -11,6 +11,7 @@ name = "eclipse"
 path = "src/main.rs"
 
 [dependencies]
+roxmltree = "0.21.3"
 serde_json = "1"
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }

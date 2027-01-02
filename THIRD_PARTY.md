@@ -20,6 +20,7 @@
 - [itoa 1.0.19](licenses/itoa.txt) — MIT OR Apache-2.0
 - [libc 0.2.192](licenses/libc.txt) — MIT OR Apache-2.0
 - [memchr 2.8.4](licenses/memchr.txt) — Unlicense OR MIT
+- [roxmltree 0.21.3](licenses/roxmltree.txt) — MIT OR Apache-2.0
 - [serde_core 1.0.230](licenses/serde_core.txt) — MIT OR Apache-2.0
 - [serde_json 1.0.157](licenses/serde_json.txt) — MIT OR Apache-2.0
 - [typenum 1.20.1](licenses/typenum.txt) — MIT OR Apache-2.0

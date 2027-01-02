@@ -23,6 +23,9 @@ internal enum class ToolGlyph(val path: String) {
         "M4 11Q4 9 6 9V7A6 6 0 0 1 18 7V9Q20 9 20 11V19Q20 22 17 22H7Q4 22 4 19Z M8.6 9H15.4V7A3.4 3.4 0 0 0 8.6 7Z M10.9 15.7A2 2 0 1 1 13.1 15.7V18H10.9Z"
     ),
     Boot("M10.5 2H13.5V12H10.5Z M7 3.5A10 10 0 1 0 17 3.5L15.5 6.1A7 7 0 1 1 8.5 6.1Z"),
+    Brightness(
+        "M12 6.5A5.5 5.5 0 1 1 12 17.5A5.5 5.5 0 1 1 12 6.5Z M11 1H13V5H11Z M11 19H13V23H11Z M1 11H5V13H1Z M19 11H23V13H19Z M3.5 5L5 3.5L7.7 6.2L6.2 7.7Z M16.3 17.8L17.8 16.3L20.5 19L19 20.5Z M3.5 19L6.2 16.3L7.7 17.8L5 20.5Z M16.3 6.2L19 3.5L20.5 5L17.8 7.7Z"
+    ),
     Templates(
         "M2 7L12 2L22 7L12 12Z M2 12L5 10.5L12 14L19 10.5L22 12L12 17Z M2 17L5 15.5L12 19L19 15.5L22 17L12 22Z"
     ),
@@ -52,19 +55,22 @@ internal enum class ToolGlyph(val path: String) {
 @Composable internal fun miInk() = if (isSystemInDarkTheme()) Color.White else Color.Black
 
 @Composable
-internal fun ToolIcon(glyph: ToolGlyph, enabled: Boolean = true) {
-    val mi = LocalMi.current
-    val tone = if (mi) miInk() else MaterialTheme.colorScheme.primary
+internal fun ToolIcon(
+    glyph: ToolGlyph,
+    enabled: Boolean = true,
+    tint: Color = if (LocalMi.current) miInk() else MaterialTheme.colorScheme.primary,
+    compact: Boolean = LocalMi.current,
+) {
     val path =
         remember(glyph) {
             PathParser().parsePathString(glyph.path).toPath().apply {
                 fillType = PathFillType.EvenOdd
             }
         }
-    val icon = if (mi) Modifier.padding(end = 6.dp).size(22.dp) else Modifier.size(24.dp)
+    val icon = if (compact) Modifier.padding(end = 6.dp).size(22.dp) else Modifier.size(24.dp)
     Canvas(icon) {
         scale(size.minDimension / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-            drawPath(path, tone, alpha = if (enabled) 1f else .38f)
+            drawPath(path, tint, alpha = if (enabled) 1f else .38f)
         }
     }
 }
