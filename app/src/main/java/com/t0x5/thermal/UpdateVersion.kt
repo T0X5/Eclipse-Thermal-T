@@ -76,6 +76,10 @@ internal object UpdateVersion {
     fun cargo(text: String): String? =
         cargoVersion.find(text)?.groupValues?.getOrNull(1)?.takeIf { stable.matches(it) }
 
+    /** Update dialog target: always a Releases download page, never the commit history. */
+    fun updateUrl(releasesBase: String, tag: String?, release: Boolean): String =
+        if (release && !tag.isNullOrBlank()) "$releasesBase/tag/$tag" else releasesBase
+
     /** Extracts a tag from a /releases/latest redirect, or null for the plain releases page. */
     fun releaseTag(baseReleases: String, location: String): String? {
         val prefix = "$baseReleases/tag/"

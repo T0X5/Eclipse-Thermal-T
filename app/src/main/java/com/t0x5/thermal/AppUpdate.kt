@@ -162,20 +162,17 @@ internal fun ReleaseDialog(updates: AppUpdates) {
                 text = {
                     Text(
                         if (release)
-                            "当前版本 ${BuildConfig.VERSION_NAME}。前往 GitHub 查看更新说明并下载新版定制温控T。"
+                            "当前版本 ${BuildConfig.VERSION_NAME}。前往 GitHub Release 页面下载新版定制温控T。"
                         else
-                            "当前版本 ${BuildConfig.VERSION_NAME}。仓库主分支已有更新版本，前往 GitHub 查看最新提交。"
+                            "当前版本 ${BuildConfig.VERSION_NAME}。仓库已有更新版本，前往 GitHub Releases 页面下载最新版本。"
                     )
                 },
                 dismissButton = { DialogCancel(updates::dismiss) { Text("稍后再说") } },
                 confirmButton = {
                     DialogConfirm({
                         updates.dismiss()
-                        openUrl(
-                            context,
-                            if (release) "$releases/tag/$tag" else "$projectUrl/commits/main",
-                        )
-                    }) { Text("前往更新") }
+                        openUrl(context, UpdateVersion.updateUrl(releases, tag, release))
+                    }) { Text("前往下载") }
                 },
             )
         }

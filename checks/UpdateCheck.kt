@@ -32,6 +32,9 @@ fun main() {
     check(UpdateVersion.cargo("no version here") == null)
 
     val own = "https://github.com/T0X5/Eclipse-Thermal-T/releases"
+    check(UpdateVersion.updateUrl(own, "v1.2.12-t0x5.v0.23", true) == "$own/tag/v1.2.12-t0x5.v0.23")
+    check(UpdateVersion.updateUrl(own, "v1.2.12-t0x5.v0.23", false) == own)
+    check(UpdateVersion.updateUrl(own, null, true) == own)
     check(UpdateVersion.releaseTag(own, own) == null)
     val up = "https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android/releases"
     check(UpdateVersion.releaseTag(up, "$up/tag/v1.2.12") == "v1.2.12")
